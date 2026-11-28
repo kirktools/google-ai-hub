@@ -38,7 +38,7 @@
   2. **Google AI Studio / Cloud 赠金**：自动读取 Cloud 结算赠金余额（如 `$300` 试用 + 每月 `$10` Developer 赠金）及 Google Builders Hub 一键领取指引
   3. **Google Flow**：总可用点数、月度 + 今日赠送双进度条与额外 AI 点数明细
   4. **Google Colab**：自动读取剩余 GPU / TPU 计算单元（Compute Units）与消耗占比
-  5. **Gemini 网页版**：5 小时滚动窗口 + 每周限额双进度条与精确重置时间
+  5. **Google Gemini Apps**：网页 / App / 桌面端共用 5 小时滚动窗口 + 每周限额双进度条与精确重置时间
   6. **NotebookLM（Gemini Notebook）**：当前 + 每周 AI 用量双进度条、重置时间与个人笔记本数
   7. **Google Antigravity**：自动读取 Gemini & Claude/GPT 模型的 5 小时滚动窗口与每周剩余额度及恢复倒计时
   8. **生态附加福利（折叠区）**：Workspace AI、YouTube Premium、家庭组共享等

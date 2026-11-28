@@ -102,7 +102,7 @@ export const geminiParser: SiteParser = {
           ? 'Gemini Pro 权益已激活'
           : hasPlus
             ? 'Gemini Plus 权益已激活'
-            : 'Gemini 网页版已登录';
+            : 'Google Gemini Apps 已登录';
 
       return {
         benefitId: 'gemini',
@@ -113,7 +113,7 @@ export const geminiParser: SiteParser = {
             usagePercent !== undefined
               ? `${tierLabel} · 当前已用 ${usagePercent}%${weeklyPercent !== undefined ? ` / 本周 ${weeklyPercent}%` : ''}`
               : tierLabel,
-          secondaryText: '来自 Gemini 官方用量限额页（含 5 小时滚动与每周限额）',
+          secondaryText: '来自 Gemini 官方用量限额页（网页 / App / 桌面端共用）',
           percent: usagePercent,
           secondaryPercent: weeklyPercent,
           resetInfo,

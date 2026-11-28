@@ -101,8 +101,8 @@ export const BENEFIT_CATALOG: Record<BenefitId, BenefitCatalogItem> = {
   },
   gemini: {
     id: 'gemini',
-    title: 'Gemini 网页版',
-    subtitle: '旗舰模型对话、Deep Research 与 5 小时滚动用量限额',
+    title: 'Google Gemini Apps',
+    subtitle: '旗舰模型对话与 Deep Research（网页 / App / 桌面端共用额度）',
     baseUrl: 'https://gemini.google.com/usage',
     accountUrlStrategy: 'authuser_query',
     syncable: true,
