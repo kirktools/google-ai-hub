@@ -6,6 +6,9 @@ node_modules/
 dist/
 .build/
 release/
+bridge/macos/build/
+desktop/macos/build/
+agy-plugin/build/
 
 # Environment & local overrides
 .env

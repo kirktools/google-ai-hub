@@ -1,0 +1,397 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const APP_URI = 'ui://google-ai-hub/app.html';
+const UI_HTML_PATH = resolve(__dirname, 'ui/app.html');
+const DEFAULT_MOCK = process.env.GOOGLE_AI_HUB_MOCK === '1';
+
+function getSnapshotPath() {
+  if (process.env.GOOGLE_AI_HUB_SNAPSHOT_PATH) {
+    return process.env.GOOGLE_AI_HUB_SNAPSHOT_PATH;
+  }
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
+    return join(localAppData, 'GoogleAIHub', 'snapshot.json');
+  }
+  if (process.platform === 'darwin') {
+    return join(homedir(), 'Library', 'Application Support', 'GoogleAIHub', 'snapshot.json');
+  }
+  return join(homedir(), '.local', 'share', 'GoogleAIHub', 'snapshot.json');
+}
+
+function buildMockSnapshot() {
+  const now = Date.now();
+  return {
+    schemaVersion: 1,
+    publisherId: 'mock-preview-profile',
+    exportedAt: now - 2 * 60 * 1000,
+    plan: {
+      id: 'pro',
+      name: 'Google AI Pro',
+      source: 'detected',
+      resetDay: 15,
+      daysUntilReset: 16,
+    },
+    progressBarMode: 'remaining',
+    cardOrder: ['antigravity', 'gemini', 'google_one', 'ai_studio', 'flow', 'colab', 'notebooklm'],
+    platforms: {
+      antigravity: {
+        id: 'antigravity',
+        title: 'Google Antigravity',
+        status: 'fallback',
+        isCached: true,
+        lastSuccessAt: now - 3 * 60 * 60 * 1000,
+        lastAttemptAt: now - 2 * 60 * 1000,
+        summaryText: 'Gemini 5h 剩 40% · 每周剩 60%',
+        groups: [
+          {
+            title: 'Gemini 模型',
+            bars: [
+              { key: 'gemini_5h', label: '5 小时窗口', usedPercent: 60, remainingPercent: 40 },
+              { key: 'gemini_weekly', label: '每周限额', usedPercent: 40, remainingPercent: 60 },
+            ],
+            resetText: '5h 重置：2 小时 13 分后 · 每周重置：5 天 9 小时后',
+          },
+          {
+            title: 'Claude / GPT 模型',
+            bars: [
+              { key: 'claude_0', label: '5 小时窗口', usedPercent: 0, remainingPercent: 100 },
+              { key: 'claude_1', label: '每周限额', usedPercent: 0, remainingPercent: 100 },
+            ],
+          },
+        ],
+      },
+      gemini: {
+        id: 'gemini',
+        title: 'Google Gemini Apps',
+        status: 'synced',
+        isCached: false,
+        lastSuccessAt: now - 2 * 60 * 1000,
+        lastAttemptAt: now - 2 * 60 * 1000,
+        summaryText: 'Gemini Pro 权益已激活 · 当前已用 0% / 本周 1%',
+        groups: [
+          {
+            title: 'Google Gemini Apps',
+            bars: [
+              { key: 'primary', label: '5 小时窗口', usedPercent: 0, remainingPercent: 100 },
+              { key: 'secondary', label: '每周限额', usedPercent: 1, remainingPercent: 99 },
+            ],
+            resetText: '当前窗口重置：23:11 · 每周限额重置：11月30日17:11',
+          },
+        ],
+      },
+      google_one: {
+        id: 'google_one',
+        title: 'Google One 云盘 & AI Credits',
+        status: 'synced',
+        isCached: false,
+        lastSuccessAt: now - 2 * 60 * 1000,
+        lastAttemptAt: now - 2 * 60 * 1000,
+        summaryText: '云盘已用 0.02 GB / 5 TB',
+        groups: [
+          {
+            title: 'Google One 云盘 & AI Credits',
+            bars: [{ key: 'primary', label: '云盘空间', usedPercent: 1, remainingPercent: 99 }],
+          },
+        ],
+      },
+      ai_studio: {
+        id: 'ai_studio',
+        title: 'Google AI Studio / Cloud 赠金',
+        status: 'synced',
+        isCached: false,
+        lastSuccessAt: now - 2 * 60 * 1000,
+        lastAttemptAt: now - 2 * 60 * 1000,
+        summaryText: '剩余 $310.00 赠金',
+        groups: [],
+      },
+      flow: {
+        id: 'flow',
+        title: 'Google Flow',
+        status: 'synced',
+        isCached: false,
+        lastSuccessAt: now - 2 * 60 * 1000,
+        lastAttemptAt: now - 2 * 60 * 1000,
+        summaryText: '可用 1,050 点（含今日 50 点）',
+        groups: [
+          {
+            title: 'Google Flow',
+            bars: [
+              { key: 'primary', label: '月度 Flow 点数', usedPercent: 0, remainingPercent: 100 },
+              { key: 'secondary', label: '今日赠送点数', usedPercent: 0, remainingPercent: 100 },
+            ],
+          },
+        ],
+      },
+      colab: {
+        id: 'colab',
+        title: 'Google Colab',
+        status: 'synced',
+        isCached: false,
+        lastSuccessAt: now - 2 * 60 * 1000,
+        lastAttemptAt: now - 2 * 60 * 1000,
+        summaryText: '可用 200.14 计算单元',
+        groups: [],
+      },
+      notebooklm: {
+        id: 'notebooklm',
+        title: 'NotebookLM',
+        status: 'synced',
+        isCached: false,
+        lastSuccessAt: now - 2 * 60 * 1000,
+        lastAttemptAt: now - 2 * 60 * 1000,
+        summaryText: '本日已用 0% · 本周已用 0%',
+        groups: [
+          {
+            title: 'NotebookLM',
+            bars: [
+              { key: 'primary', label: '本日 AI 用量', usedPercent: 0, remainingPercent: 100 },
+              { key: 'secondary', label: '每周限额', usedPercent: 0, remainingPercent: 100 },
+            ],
+          },
+        ],
+      },
+    },
+  };
+}
+
+function readSnapshotResult(requestedMode) {
+  const mode = requestedMode === 'mock' || requestedMode === 'live'
+    ? requestedMode
+    : DEFAULT_MOCK
+      ? 'mock'
+      : 'live';
+
+  if (mode === 'mock') {
+    return {
+      ok: true,
+      mode: 'mock',
+      state: 'loaded',
+      snapshotPath: getSnapshotPath(),
+      snapshot: buildMockSnapshot(),
+    };
+  }
+
+  const snapshotPath = getSnapshotPath();
+  if (!existsSync(snapshotPath)) {
+    return {
+      ok: true,
+      mode: 'live',
+      state: 'missing',
+      snapshotPath,
+      message: '尚未检测到本地共享快照，请在 Chrome 扩展中开启桌面共享并完成一次同步（或切换「模拟数据」预览）。',
+    };
+  }
+
+  try {
+    const raw = readFileSync(snapshotPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.schemaVersion !== 1 || typeof parsed.platforms !== 'object') {
+      return {
+        ok: true,
+        mode: 'live',
+        state: 'corrupted',
+        snapshotPath,
+        message: '快照协议版本不兼容或格式异常，请在 Chrome 扩展中重新同步。',
+      };
+    }
+    return {
+      ok: true,
+      mode: 'live',
+      state: 'loaded',
+      snapshotPath,
+      snapshot: parsed,
+    };
+  } catch {
+    return {
+      ok: true,
+      mode: 'live',
+      state: 'corrupted',
+      snapshotPath,
+      message: '快照文件读取或解析失败，请在 Chrome 扩展中重新同步。',
+    };
+  }
+}
+
+const TOOLS = [
+  {
+    name: 'open_google_ai_hub',
+    description: 'Open the Google AI Hub quota dashboard panel (global page or side pane).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['live', 'mock'],
+          description: 'Optional initial display mode (live local snapshot or mock preview).',
+        },
+      },
+    },
+    _meta: {
+      ui: { resourceUri: APP_URI },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'global', title: 'Google AI Hub' },
+          { type: 'aux_pane', title: 'Google AI Hub' },
+        ],
+      },
+    },
+  },
+  {
+    name: 'read_desktop_snapshot',
+    description:
+      'Read-only local snapshot reader for the Google AI Hub UI iframe. Never triggers Chrome collection.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['live', 'mock'],
+        },
+      },
+    },
+    // 注意：visibility: ["app"] 仅为 UI 提示，不作为安全边界（AGY CLI 会忽略此字段）
+    _meta: {
+      ui: { visibility: ['app'] },
+    },
+  },
+];
+
+function sendJsonRpc(msg) {
+  process.stdout.write(`${JSON.stringify(msg)}\n`);
+}
+
+function handleRequest(req) {
+  const { id, method, params } = req;
+
+  if (method === 'initialize') {
+    return sendJsonRpc({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion: '2024-11-05',
+        capabilities: { tools: {}, resources: {} },
+        serverInfo: { name: 'google-ai-hub-agy-plugin', version: '0.1.0' },
+      },
+    });
+  }
+
+  if (method === 'notifications/initialized') {
+    return;
+  }
+
+  if (method === 'tools/list') {
+    return sendJsonRpc({
+      jsonrpc: '2.0',
+      id,
+      result: { tools: TOOLS },
+    });
+  }
+
+  if (method === 'resources/list') {
+    return sendJsonRpc({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        resources: [
+          {
+            uri: APP_URI,
+            name: 'Google AI Hub Dashboard',
+            mimeType: 'text/html;profile=mcp-app',
+            _meta: { ui: { prefersBorder: false } },
+          },
+        ],
+      },
+    });
+  }
+
+  if (method === 'resources/read') {
+    if (params?.uri !== APP_URI) {
+      return sendJsonRpc({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32602, message: `Unknown resource: ${params?.uri}` },
+      });
+    }
+    const html = readFileSync(UI_HTML_PATH, 'utf8');
+    return sendJsonRpc({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        contents: [
+          {
+            uri: APP_URI,
+            mimeType: 'text/html;profile=mcp-app',
+            text: html,
+          },
+        ],
+      },
+    });
+  }
+
+  if (method === 'tools/call') {
+    const toolName = params?.name;
+    const args = params?.arguments ?? {};
+
+    if (toolName === 'open_google_ai_hub') {
+      // 模型入口工具只返回最小状态，绝不把额度明细塞入普通工具结果或聊天上下文
+      const minimal = {
+        ok: true,
+        panel: 'google-ai-hub',
+        initialMode: args.mode === 'mock' ? 'mock' : DEFAULT_MOCK ? 'mock' : 'live',
+      };
+      return sendJsonRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(minimal) }],
+        },
+      });
+    }
+
+    if (toolName === 'read_desktop_snapshot') {
+      const payload = readSnapshotResult(args.mode);
+      return sendJsonRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(payload) }],
+        },
+      });
+    }
+
+    return sendJsonRpc({
+      jsonrpc: '2.0',
+      id,
+      error: { code: -32601, message: `Unknown tool: ${toolName}` },
+    });
+  }
+
+  if (id !== undefined) {
+    sendJsonRpc({
+      jsonrpc: '2.0',
+      id,
+      error: { code: -32601, message: `Method not found: ${method}` },
+    });
+  }
+}
+
+let buffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  const lines = buffer.split('\n');
+  buffer = lines.pop() ?? '';
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      handleRequest(JSON.parse(trimmed));
+    } catch {
+      // 忽略畸形行
+    }
+  }
+});

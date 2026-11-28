@@ -1,9 +1,15 @@
 import { BENEFIT_CATALOG, QUICK_SYNC_QUEUE } from '../shared/plans';
 import {
+  buildDesktopSnapshot,
+  hasNativeMessagingPermission,
+  sendToNativeHost,
+} from '../shared/desktopSnapshot';
+import {
   applyParsedSiteResult,
   loadState,
   normalizeState,
   STORAGE_KEY,
+  updateDesktopBridgeState,
   updateSyncProgress,
 } from '../shared/storage';
 import type {
@@ -22,6 +28,74 @@ import {
 const AUTO_SYNC_ALARM_NAME = 'google_ai_hub_auto_sync';
 let isSyncLocked = false;
 let activeSyncTarget: SyncableBenefitId | undefined;
+
+/** 推送白名单脱敏快照到本地 Native Host（未开启或无权限时静默跳过，绝不阻断扩展主流程） */
+async function pushDesktopSnapshot(
+  forceTakeover = false
+): Promise<{ ok: boolean; error?: string }> {
+  const state = await loadState();
+  if (!state.settings.desktopShareEnabled) {
+    return { ok: false, error: '桌面共享未开启' };
+  }
+
+  const permitted = await hasNativeMessagingPermission();
+  if (!permitted) {
+    await updateDesktopBridgeState({
+      status: 'permission_denied',
+      lastError: '尚未授予 nativeMessaging 权限',
+    });
+    return { ok: false, error: '尚未授予 nativeMessaging 权限' };
+  }
+
+  const snapshot = buildDesktopSnapshot(state);
+  const res = await sendToNativeHost({
+    action: 'write_snapshot',
+    publisherId: state.desktopBridge.publisherId,
+    forceTakeover,
+    snapshot,
+  });
+
+  await updateDesktopBridgeState({
+    status: res.status,
+    lastPushedAt: res.status === 'connected' ? Date.now() : state.desktopBridge.lastPushedAt,
+    lastError: res.error,
+  });
+
+  return { ok: res.status === 'connected', error: res.error };
+}
+
+/** 清理本地桌面快照（关闭共享、切换账号或清空缓存时调用） */
+async function clearDesktopSnapshot(): Promise<void> {
+  const permitted = await hasNativeMessagingPermission();
+  if (!permitted) return;
+  const state = await loadState();
+  await sendToNativeHost({
+    action: 'clear_snapshot',
+    publisherId: state.desktopBridge.publisherId,
+  }).catch(() => {});
+}
+
+/** 检测本地 Native Host 连通性 */
+async function pingDesktopHost(): Promise<{ ok: boolean; error?: string }> {
+  const state = await loadState();
+  if (!state.settings.desktopShareEnabled) {
+    return { ok: false, error: '请先开启桌面共享开关' };
+  }
+  const permitted = await hasNativeMessagingPermission();
+  if (!permitted) {
+    await updateDesktopBridgeState({
+      status: 'permission_denied',
+      lastError: '尚未授予 nativeMessaging 权限',
+    });
+    return { ok: false, error: '尚未授予 nativeMessaging 权限' };
+  }
+  const res = await sendToNativeHost({ action: 'ping' });
+  await updateDesktopBridgeState({
+    status: res.status,
+    lastError: res.error,
+  });
+  return { ok: res.status === 'connected', error: res.error };
+}
 
 /** 根据用户设置维护低频定时同步闹钟（最低 60 分钟，防止高频轮询） */
 async function syncAutoAlarmSchedule(intervalMinutes: number): Promise<void> {
@@ -301,11 +375,13 @@ async function runSyncQueue(
       const existingResult =
         targetId === 'antigravity' ? null : await tryExtractFromExistingTab(targetId);
       if (existingResult) {
-        await applyParsedSiteResult(existingResult);
+        const { accountChanged } = await applyParsedSiteResult(existingResult);
+        if (accountChanged) await clearDesktopSnapshot();
       } else {
         const { result, tabId } = await syncSiteInReusableTab(targetId, reusableTabId);
         reusableTabId = tabId;
-        await applyParsedSiteResult(result);
+        const { accountChanged } = await applyParsedSiteResult(result);
+        if (accountChanged) await clearDesktopSnapshot();
       }
       activeSyncTarget = undefined;
 
@@ -330,6 +406,9 @@ async function runSyncQueue(
           : state.syncProgress.lastCooldownUntil,
       lastError: undefined,
     });
+
+    // 同步完成后若已开启桌面共享，静默推送白名单快照（失败绝不阻断同步结果）
+    void pushDesktopSnapshot(false).catch(() => {});
   } catch (err) {
     await updateSyncProgress({
       running: false,
@@ -362,8 +441,33 @@ chrome.runtime.onMessage.addListener(
         return undefined;
       }
       applyParsedSiteResult(message.payload)
+        .then(async ({ accountChanged }) => {
+          if (accountChanged) await clearDesktopSnapshot();
+          void pushDesktopSnapshot(false).catch(() => {});
+          sendResponse({ ok: true });
+        })
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
+    if (message.type === 'DESKTOP_BRIDGE_PUSH') {
+      pushDesktopSnapshot(Boolean(message.forceTakeover))
+        .then((res) => sendResponse(res))
+        .catch(() => sendResponse({ ok: false, error: '推送本地快照失败' }));
+      return true;
+    }
+
+    if (message.type === 'DESKTOP_BRIDGE_CLEAR') {
+      clearDesktopSnapshot()
         .then(() => sendResponse({ ok: true }))
         .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
+    if (message.type === 'DESKTOP_BRIDGE_PING') {
+      pingDesktopHost()
+        .then((res) => sendResponse(res))
+        .catch(() => sendResponse({ ok: false, error: '检测本地桥接失败' }));
       return true;
     }
 
@@ -421,13 +525,21 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   });
 });
 
-// 当用户在设置页修改定时同步间隔时，立即更新闹钟计划
+// 当用户在设置页修改定时同步间隔或展示偏好时，同步闹钟与桌面快照
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
   const next = normalizeState(changes[STORAGE_KEY].newValue);
   const prev = normalizeState(changes[STORAGE_KEY].oldValue);
   if (next.settings.autoSyncIntervalMinutes !== prev.settings.autoSyncIntervalMinutes) {
     void syncAutoAlarmSchedule(next.settings.autoSyncIntervalMinutes);
+  }
+  const displayChanged =
+    next.settings.progressBarMode !== prev.settings.progressBarMode ||
+    next.settings.manualPlanOverride !== prev.settings.manualPlanOverride ||
+    next.settings.manualResetDay !== prev.settings.manualResetDay ||
+    next.settings.cardOrder.join(',') !== prev.settings.cardOrder.join(',');
+  if (next.settings.desktopShareEnabled && displayChanged) {
+    void pushDesktopSnapshot(false).catch(() => {});
   }
 });
 

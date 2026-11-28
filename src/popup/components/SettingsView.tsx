@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   ArrowUpCircle,
   Bug,
+  Check,
   Copy,
   Download,
   ExternalLink,
@@ -16,7 +17,12 @@ import {
   clearAllCache,
   exportBackupJson,
   importBackupJson,
+  updateDesktopBridgeState,
 } from '../../shared/storage';
+import {
+  removeNativeMessagingPermission,
+  requestNativeMessagingPermission,
+} from '../../shared/desktopSnapshot';
 import {
   buildAiUpdatePrompt,
   checkForUpdate,
@@ -25,9 +31,12 @@ import {
   type UpdateCheckResult,
 } from '../../shared/updateCheck';
 import type {
+  DesktopBridgeStatus,
   HubStorageState,
   PlanId,
   ProgressBarMode,
+  RuntimeMessage,
+  RuntimeResponse,
   ThemeMode,
   UserSettings,
 } from '../../shared/types';
@@ -48,10 +57,142 @@ export function SettingsView({
   onStateReplaced,
 }: SettingsViewProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [doneAction, setDoneAction] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [bridgeBusy, setBridgeBusy] = useState(false);
+  const [pingingBridge, setPingingBridge] = useState(false);
   const currentVersion = getCurrentExtensionVersion();
+
+  const flashDone = (key: string) => {
+    setDoneAction(key);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setDoneAction((curr) => (curr === key ? null : curr));
+    }, 2000);
+  };
+  const extensionId = (() => {
+    try {
+      return chrome.runtime.id || '';
+    } catch {
+      return '';
+    }
+  })();
+
+  const bridgeStatusMeta: Record<
+    DesktopBridgeStatus,
+    { label: string; tone: string }
+  > = {
+    disabled: {
+      label: '未开启',
+      tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
+    },
+    permission_denied: {
+      label: '未授权',
+      tone: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
+    },
+    host_missing: {
+      label: '未检测到本地桥接',
+      tone: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
+    },
+    connected: {
+      label: '已连接',
+      tone: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+    },
+    conflict_other_profile: {
+      label: '其他配置占用',
+      tone: 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
+    },
+    error: {
+      label: '桥接异常',
+      tone: 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
+    },
+  };
+
+  const handleToggleDesktopShare = async (enabled: boolean) => {
+    setBridgeBusy(true);
+    try {
+      if (enabled) {
+        const granted = await requestNativeMessagingPermission();
+        if (!granted) {
+          await onUpdateSettings({ desktopShareEnabled: false });
+          const next = await updateDesktopBridgeState({
+            status: 'permission_denied',
+            lastError: '用户拒绝了 nativeMessaging 权限',
+          });
+          onStateReplaced(next);
+          showNotice('err', '未授予本地桥接权限，原扩展功能不受影响');
+          return;
+        }
+        await onUpdateSettings({ desktopShareEnabled: true });
+        const res = (await chrome.runtime.sendMessage({
+          type: 'DESKTOP_BRIDGE_PUSH',
+        } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
+        if (res?.ok) {
+          showNotice('ok', '已开启桌面共享并写入最新本地只读快照');
+        } else if (res?.error) {
+          showNotice('err', res.error);
+        }
+      } else {
+        await chrome.runtime
+          .sendMessage({ type: 'DESKTOP_BRIDGE_CLEAR' } satisfies RuntimeMessage)
+          .catch(() => {});
+        await removeNativeMessagingPermission();
+        await onUpdateSettings({ desktopShareEnabled: false });
+        const next = await updateDesktopBridgeState({
+          status: 'disabled',
+          lastError: undefined,
+        });
+        onStateReplaced(next);
+        showNotice('ok', '已关闭桌面共享并清理本地快照');
+      }
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
+
+  const handlePingBridge = async () => {
+    setBridgeBusy(true);
+    setPingingBridge(true);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'DESKTOP_BRIDGE_PING',
+      } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
+      if (res?.ok) {
+        flashDone('ping_bridge');
+        showNotice('ok', '本地桥接连接正常');
+      } else {
+        showNotice('err', res?.error || '未检测到本地桥接，请先运行 macOS 安装脚本');
+      }
+    } catch {
+      showNotice('err', '检测本地桥接失败');
+    } finally {
+      setBridgeBusy(false);
+      setPingingBridge(false);
+    }
+  };
+
+  const handleTakeoverBridge = async () => {
+    setBridgeBusy(true);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'DESKTOP_BRIDGE_PUSH',
+        forceTakeover: true,
+      } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
+      if (res?.ok) {
+        showNotice('ok', '已接管为当前唯一发布配置并更新快照');
+      } else {
+        showNotice('err', res?.error || '接管发布配置失败');
+      }
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
@@ -72,7 +213,10 @@ export function SettingsView({
 
   const showNotice = (type: 'ok' | 'err', text: string) => {
     setNotice({ type, text });
-    window.setTimeout(() => setNotice(null), 3500);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 3200);
   };
 
   const handleExport = async () => {
@@ -86,6 +230,7 @@ export function SettingsView({
       a.download = `google-ai-hub-backup-${today}.json`;
       a.click();
       URL.revokeObjectURL(url);
+      flashDone('export_json');
       showNotice('ok', '已导出本地 JSON 备份（不含凭据与账号信息；含你手动填写的个人备注）');
     } catch {
       showNotice('err', '导出备份失败');
@@ -110,12 +255,16 @@ export function SettingsView({
   const handleClearCache = async () => {
     if (!confirmClear) {
       setConfirmClear(true);
+      window.setTimeout(() => setConfirmClear(false), 5000);
       return;
     }
+    await chrome.runtime
+      .sendMessage({ type: 'DESKTOP_BRIDGE_CLEAR' } satisfies RuntimeMessage)
+      .catch(() => {});
     const fresh = await clearAllCache();
     onStateReplaced(fresh);
     setConfirmClear(false);
-    showNotice('ok', '已清空全部本地缓存并重置设置');
+    showNotice('ok', '已清空全部本地缓存与桌面快照，并重置设置');
   };
 
   const handleCopyDiagnostics = async () => {
@@ -129,6 +278,7 @@ export function SettingsView({
           reason: b.debugInfo?.reason,
         }));
       await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+      flashDone('copy_diag');
       showNotice('ok', '已复制安全诊断状态（仅含站点域名与状态码，不含页面文本或个人信息）');
     } catch {
       showNotice('err', '复制诊断信息失败');
@@ -136,16 +286,18 @@ export function SettingsView({
   };
 
   return (
-    <div className="space-y-3 p-4">
+    <div className="space-y-3 p-4 pb-12">
       {notice && (
         <div
-          className={`rounded-xl px-3 py-2 text-xs font-medium ${
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-3 left-3 right-3 z-50 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition-all ${
             notice.type === 'ok'
-              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-              : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+              ? 'border-emerald-200 bg-emerald-50/95 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/95 dark:text-emerald-200'
+              : 'border-rose-200 bg-rose-50/95 text-rose-800 dark:border-rose-800 dark:bg-rose-950/95 dark:text-rose-200'
           }`}
         >
-          {notice.text}
+          <span className="min-w-0 flex-1 break-all">{notice.text}</span>
         </div>
       )}
 
@@ -322,13 +474,132 @@ export function SettingsView({
                 cardOrder: [...DEFAULT_CARD_ORDER],
                 collapsedCards: ['ecosystem'],
               });
+              flashDone('reset_order');
               showNotice('ok', '已恢复默认卡片顺序');
             }}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition active:scale-[0.97] ${
+              doneAction === 'reset_order'
+                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
           >
-            <RotateCcw className="h-3 w-3" />
-            恢复默认
+            {doneAction === 'reset_order' ? (
+              <>
+                <Check className="h-3 w-3" />
+                已恢复默认
+              </>
+            ) : (
+              <>
+                <RotateCcw className="h-3 w-3" />
+                恢复默认
+              </>
+            )}
           </button>
+        </div>
+      </section>
+
+      {/* 桌面共享（可选 nativeMessaging 桥接） */}
+      <section className="space-y-2.5 rounded-xl border border-slate-200/90 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                桌面共享（菜单栏 / AGY）
+              </h2>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${bridgeStatusMeta[state.desktopBridge.status].tone}`}
+              >
+                {bridgeStatusMeta[state.desktopBridge.status].label}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              默认关闭。开启后将白名单脱敏快照写入本机私有目录，供 macOS 菜单栏与 AGY 侧边栏只读展示（不含账号/备注/URL）。
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            disabled={bridgeBusy}
+            checked={state.settings.desktopShareEnabled}
+            onChange={(e) => void handleToggleDesktopShare(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:cursor-wait"
+          />
+        </div>
+
+        {state.desktopBridge.lastError && state.settings.desktopShareEnabled && (
+          <p className="rounded-lg bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            {state.desktopBridge.lastError}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          {extensionId && (
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(extensionId)
+                  .then(() => {
+                    flashDone('copy_ext_id');
+                    showNotice('ok', `已复制扩展 ID：${extensionId}`);
+                  })
+                  .catch(() => showNotice('err', '复制扩展 ID 失败'));
+              }}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition active:scale-[0.97] ${
+                doneAction === 'copy_ext_id'
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+            >
+              {doneAction === 'copy_ext_id' ? (
+                <>
+                  <Check className="h-3 w-3" />
+                  已复制 ID
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  复制扩展 ID
+                </>
+              )}
+            </button>
+          )}
+
+          {state.settings.desktopShareEnabled && (
+            <button
+              type="button"
+              disabled={bridgeBusy}
+              onClick={() => void handlePingBridge()}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition active:scale-[0.97] disabled:cursor-wait disabled:opacity-60 ${
+                doneAction === 'ping_bridge'
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+            >
+              {doneAction === 'ping_bridge' ? (
+                <>
+                  <Check className="h-3 w-3" />
+                  连接正常
+                </>
+              ) : (
+                <>
+                  <RefreshCw className={`h-3 w-3 ${pingingBridge ? 'animate-spin' : ''}`} />
+                  {pingingBridge ? '检测中…' : '检测连接'}
+                </>
+              )}
+            </button>
+          )}
+
+          {state.settings.desktopShareEnabled &&
+            state.desktopBridge.status === 'conflict_other_profile' && (
+              <button
+                type="button"
+                disabled={bridgeBusy}
+                onClick={() => void handleTakeoverBridge()}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-rose-700 active:scale-[0.97] disabled:cursor-wait disabled:opacity-60"
+              >
+                设为当前唯一发布配置
+              </button>
+            )}
         </div>
       </section>
 
@@ -341,15 +612,28 @@ export function SettingsView({
           <button
             type="button"
             onClick={() => void handleExport()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition active:scale-[0.98] ${
+              doneAction === 'export_json'
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            }`}
           >
-            <Download className="h-3.5 w-3.5" />
-            导出 JSON
+            {doneAction === 'export_json' ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                已导出
+              </>
+            ) : (
+              <>
+                <Download className="h-3.5 w-3.5" />
+                导出 JSON
+              </>
+            )}
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 active:scale-[0.98] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             <Upload className="h-3.5 w-3.5" />
             导入 JSON
@@ -366,10 +650,23 @@ export function SettingsView({
         <button
           type="button"
           onClick={() => void handleCopyDiagnostics()}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition active:scale-[0.98] ${
+            doneAction === 'copy_diag'
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+          }`}
         >
-          <Bug className="h-3.5 w-3.5" />
-          复制脱敏同步诊断摘要（排查未抓到数值）
+          {doneAction === 'copy_diag' ? (
+            <>
+              <Check className="h-3.5 w-3.5" />
+              已复制脱敏诊断摘要
+            </>
+          ) : (
+            <>
+              <Bug className="h-3.5 w-3.5" />
+              复制脱敏同步诊断摘要（排查未抓到数值）
+            </>
+          )}
         </button>
 
         <button
@@ -435,15 +732,25 @@ export function SettingsView({
                 onClick={() => {
                   void navigator.clipboard
                     .writeText(buildAiUpdatePrompt(updateInfo.downloadUrl))
-                    .then(() =>
-                      showNotice('ok', '已复制 AI 更新指令，直接发给 AI 助手即可自动覆盖更新')
-                    )
+                    .then(() => {
+                      flashDone('copy_ai_update');
+                      showNotice('ok', '已复制 AI 更新指令，直接发给 AI 助手即可自动覆盖更新');
+                    })
                     .catch(() => showNotice('err', '复制 AI 更新指令失败'));
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-emerald-300/80 bg-white/80 px-2 py-1 text-[11px] font-medium text-emerald-800 hover:bg-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-emerald-300/80 bg-white/80 px-2 py-1 text-[11px] font-medium text-emerald-800 transition hover:bg-white active:scale-[0.97] dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
               >
-                <Copy className="h-3 w-3" />
-                复制 AI 更新指令
+                {doneAction === 'copy_ai_update' ? (
+                  <>
+                    <Check className="h-3 w-3" />
+                    已复制指令
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    复制 AI 更新指令
+                  </>
+                )}
               </button>
               <button
                 type="button"

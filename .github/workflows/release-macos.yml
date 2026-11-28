@@ -1,0 +1,58 @@
+name: Release macOS Menu Bar (Preview)
+
+on:
+  push:
+    tags:
+      - 'macos-v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    runs-on: macos-latest
+    outputs:
+      macos_version: ${{ steps.publish.outputs.macos_version }}
+      macos_tag: ${{ steps.publish.outputs.macos_tag }}
+      macos_sha256: ${{ steps.publish.outputs.macos_sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build macOS preview bundle
+        run: bash desktop/macos/build-macos.sh
+      - name: Create GitHub Release (make_latest=false)
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#macos-v}"
+          SHA256="$(shasum -a 256 desktop/macos/build/google-ai-hub-macos-preview.zip | awk '{print $1}')"
+          gh release create "$TAG" \
+            desktop/macos/build/google-ai-hub-macos-preview.zip \
+            desktop/macos/build/SHA256SUMS.txt \
+            --title "Google AI Hub macOS Menu Bar ${TAG} (Preview · 未公证)" \
+            --latest=false \
+            --prerelease \
+            --notes "开发者预览版（未签名、未公证，建议从源码编译）。绝不覆盖 Chrome 扩展的 GitHub latest 指针。"
+          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "google-ai-hub-macos-preview.zip"
+          echo "macos_version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "macos_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "macos_sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+
+  update-versions-manifest:
+    needs: release-macos
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      ref: master
+      manifest_component: macos
+      manifest_version: ${{ needs.release-macos.outputs.macos_version }}
+      manifest_tag: ${{ needs.release-macos.outputs.macos_tag }}
+      manifest_download_url: https://github.com/kirktools/google-ai-hub/releases/download/${{ needs.release-macos.outputs.macos_tag }}/google-ai-hub-macos-preview.zip
+      manifest_release_url: https://github.com/kirktools/google-ai-hub/releases/tag/${{ needs.release-macos.outputs.macos_tag }}
+      manifest_sha256: ${{ needs.release-macos.outputs.macos_sha256 }}

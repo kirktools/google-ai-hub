@@ -7,6 +7,25 @@ on:
         description: '部署官网使用的 git ref（默认使用当前触发 ref）'
         required: false
         type: string
+      manifest_component:
+        description: '需要写入 versions.json 的组件名（chrome / macos / agyPlugin）'
+        required: false
+        type: string
+      manifest_version:
+        required: false
+        type: string
+      manifest_tag:
+        required: false
+        type: string
+      manifest_download_url:
+        required: false
+        type: string
+      manifest_release_url:
+        required: false
+        type: string
+      manifest_sha256:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       ref:
@@ -32,6 +51,26 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
+      - name: Sync live versions.json and update component entry
+        if: inputs.manifest_component != ''
+        env:
+          MANIFEST_COMPONENT: ${{ inputs.manifest_component }}
+          MANIFEST_VERSION: ${{ inputs.manifest_version }}
+          MANIFEST_TAG: ${{ inputs.manifest_tag }}
+          MANIFEST_DOWNLOAD_URL: ${{ inputs.manifest_download_url }}
+          MANIFEST_RELEASE_URL: ${{ inputs.manifest_release_url }}
+          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          # 先拉取线上已发布的 versions.json，保留其他端（如 macos / agyPlugin）已发布版本
+          curl -fsSL "https://kirktools.github.io/google-ai-hub/versions.json" -o site/versions.json || true
+          node scripts/update-versions-manifest.mjs \
+            --component "$MANIFEST_COMPONENT" \
+            --version "$MANIFEST_VERSION" \
+            --tag "$MANIFEST_TAG" \
+            --download-url "$MANIFEST_DOWNLOAD_URL" \
+            --release-url "$MANIFEST_RELEASE_URL" \
+            --sha256 "$MANIFEST_SHA256" \
+            --min-schema 1
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

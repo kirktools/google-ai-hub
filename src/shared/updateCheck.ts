@@ -1,5 +1,10 @@
+const VERSIONS_MANIFEST_URL =
+  'https://kirktools.github.io/google-ai-hub/versions.json';
 const RELEASES_API_URL =
   'https://api.github.com/repos/kirktools/google-ai-hub/releases/latest';
+const CHROME_ZIP_FILENAME = 'google-ai-hub-chrome.zip';
+const ALLOWED_DOWNLOAD_PREFIX =
+  'https://github.com/kirktools/google-ai-hub/releases/';
 export const LATEST_ZIP_URL =
   'https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip';
 export const RELEASES_PAGE_URL =
@@ -10,12 +15,27 @@ export function buildAiUpdatePrompt(downloadUrl = LATEST_ZIP_URL): string {
 }
 
 const UPDATE_CACHE_KEY = 'google_ai_hub_update_check_v1';
-const UPDATE_CHECK_TTL_MS = 12 * 60 * 60 * 1000; // 12 小时缓存，避免频繁请求 GitHub API
+const UPDATE_CHECK_TTL_MS = 12 * 60 * 60 * 1000; // 12 小时缓存，避免频繁请求
+
+interface VersionComponentEntry {
+  version?: string;
+  tag?: string;
+  downloadUrl?: string;
+  releaseUrl?: string;
+  sha256?: string;
+  minCompatibleSchemaVersion?: number;
+}
+
+interface VersionsManifest {
+  manifestVersion?: number;
+  chrome?: VersionComponentEntry;
+}
 
 interface StoredUpdateCache {
   latestVersion: string;
   releaseUrl: string;
   downloadUrl: string;
+  sha256?: string;
   checkedAt: number;
   dismissedVersion?: string;
 }
@@ -26,6 +46,7 @@ export interface UpdateCheckResult {
   hasUpdate: boolean;
   releaseUrl: string;
   downloadUrl: string;
+  sha256?: string;
   checkedAt: number;
   dismissed: boolean;
 }
@@ -79,6 +100,14 @@ async function writeCache(cache: StoredUpdateCache): Promise<void> {
   }
 }
 
+function isSafeChromeDownloadUrl(url?: string): url is string {
+  return Boolean(
+    url &&
+      url.startsWith(ALLOWED_DOWNLOAD_PREFIX) &&
+      url.endsWith(`/${CHROME_ZIP_FILENAME}`)
+  );
+}
+
 function toResult(cache: StoredUpdateCache): UpdateCheckResult {
   const currentVersion = normalizeVersion(getCurrentExtensionVersion());
   const latestVersion = normalizeVersion(cache.latestVersion);
@@ -88,16 +117,84 @@ function toResult(cache: StoredUpdateCache): UpdateCheckResult {
     latestVersion,
     hasUpdate,
     releaseUrl: cache.releaseUrl || RELEASES_PAGE_URL,
-    downloadUrl: cache.downloadUrl || LATEST_ZIP_URL,
+    downloadUrl: isSafeChromeDownloadUrl(cache.downloadUrl)
+      ? cache.downloadUrl
+      : LATEST_ZIP_URL,
+    sha256: cache.sha256,
     checkedAt: cache.checkedAt,
     dismissed: Boolean(cache.dismissedVersion && cache.dismissedVersion === latestVersion),
   };
 }
 
+async function fetchFromVersionsManifest(
+  signal: AbortSignal,
+  force: boolean
+): Promise<Omit<StoredUpdateCache, 'checkedAt' | 'dismissedVersion'> | null> {
+  const url = force
+    ? `${VERSIONS_MANIFEST_URL}?t=${Date.now()}`
+    : VERSIONS_MANIFEST_URL;
+  const resp = await fetch(url, {
+    cache: force ? 'no-store' : 'default',
+    signal,
+  });
+  if (!resp.ok) return null;
+
+  const data = (await resp.json()) as VersionsManifest;
+  const entry = data?.chrome;
+  if (!entry?.version || !/^\d+\.\d+\.\d+$/.test(normalizeVersion(entry.version))) {
+    return null;
+  }
+
+  return {
+    latestVersion: normalizeVersion(entry.version),
+    releaseUrl: entry.releaseUrl || RELEASES_PAGE_URL,
+    downloadUrl: isSafeChromeDownloadUrl(entry.downloadUrl)
+      ? entry.downloadUrl
+      : LATEST_ZIP_URL,
+    sha256: entry.sha256 || undefined,
+  };
+}
+
+async function fetchFromGithubReleasesFallback(
+  signal: AbortSignal
+): Promise<Omit<StoredUpdateCache, 'checkedAt' | 'dismissedVersion'> | null> {
+  const resp = await fetch(RELEASES_API_URL, {
+    headers: { Accept: 'application/vnd.github+json' },
+    signal,
+  });
+  if (!resp.ok) return null;
+
+  const data = (await resp.json()) as {
+    tag_name?: string;
+    html_url?: string;
+    assets?: Array<{ name?: string; browser_download_url?: string }>;
+  };
+
+  const tag = data.tag_name?.trim();
+  // 仅接受 Chrome 主版本号标签（vX.Y.Z），忽略 macos-v* / agy-v* 等其他端标签
+  if (!tag || !/^v?\d+\.\d+\.\d+$/.test(tag)) {
+    return null;
+  }
+
+  // 严格按固定文件名匹配 Chrome 扩展 ZIP，绝不盲选第一个 .zip
+  const chromeAsset = data.assets?.find(
+    (a) =>
+      a.name === CHROME_ZIP_FILENAME &&
+      typeof a.browser_download_url === 'string' &&
+      isSafeChromeDownloadUrl(a.browser_download_url)
+  );
+
+  return {
+    latestVersion: normalizeVersion(tag),
+    releaseUrl: data.html_url || RELEASES_PAGE_URL,
+    downloadUrl: chromeAsset?.browser_download_url || LATEST_ZIP_URL,
+  };
+}
+
 /**
- * 检查 GitHub Releases 最新版本。
- * - force = false：12 小时内命中本地缓存直接返回，网络异常时返回 null（静默失败）。
- * - force = true：强制发起实时检查并清除 dismissed 标记，失败时抛出错误供手动检查提示。
+ * 检查 Chrome 扩展最新版本：
+ * 1. 优先读取分端版本清单 versions.json 中的 chrome 字段；
+ * 2. 若清单暂不可达，回退读取 GitHub Releases latest（严格校验 vX.Y.Z 与固定文件名 google-ai-hub-chrome.zip）。
  */
 export async function checkForUpdate(force = false): Promise<UpdateCheckResult | null> {
   const cached = await readCache();
@@ -109,38 +206,20 @@ export async function checkForUpdate(force = false): Promise<UpdateCheckResult |
   const timer = globalThis.setTimeout(() => controller.abort(), 8000);
 
   try {
-    const resp = await fetch(RELEASES_API_URL, {
-      headers: { Accept: 'application/vnd.github+json' },
-      signal: controller.signal,
-    });
-    if (!resp.ok) {
-      if (force) throw new Error(`HTTP ${resp.status}`);
-      return cached ? toResult(cached) : null;
-    }
-
-    const data = (await resp.json()) as {
-      tag_name?: string;
-      html_url?: string;
-      assets?: Array<{ name?: string; browser_download_url?: string }>;
-    };
-
-    const tag = data.tag_name?.trim();
-    if (!tag) {
-      if (force) throw new Error('EMPTY_TAG');
-      return cached ? toResult(cached) : null;
-    }
-
-    const zipAsset = data.assets?.find(
-      (a) =>
-        typeof a.name === 'string' &&
-        a.name.endsWith('.zip') &&
-        typeof a.browser_download_url === 'string'
+    let fetched = await fetchFromVersionsManifest(controller.signal, force).catch(
+      () => null
     );
+    if (!fetched) {
+      fetched = await fetchFromGithubReleasesFallback(controller.signal);
+    }
+
+    if (!fetched) {
+      if (force) throw new Error('UPDATE_SOURCE_UNAVAILABLE');
+      return cached ? toResult(cached) : null;
+    }
 
     const nextCache: StoredUpdateCache = {
-      latestVersion: normalizeVersion(tag),
-      releaseUrl: data.html_url || RELEASES_PAGE_URL,
-      downloadUrl: zipAsset?.browser_download_url || LATEST_ZIP_URL,
+      ...fetched,
       checkedAt: Date.now(),
       dismissedVersion: force ? undefined : cached?.dismissedVersion,
     };

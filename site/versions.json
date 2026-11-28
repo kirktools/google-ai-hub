@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "updatedAt": "2026-11-29T00:00:00Z",
+  "chrome": {
+    "version": "1.0.8",
+    "tag": "v1.0.8",
+    "downloadUrl": "https://github.com/kirktools/google-ai-hub/releases/download/v1.0.8/google-ai-hub-chrome.zip",
+    "releaseUrl": "https://github.com/kirktools/google-ai-hub/releases/tag/v1.0.8",
+    "sha256": "",
+    "minCompatibleSchemaVersion": 1
+  }
+}

@@ -66,7 +66,10 @@ export interface BenefitRecord {
   id: BenefitId;
   status: SyncItemStatus;
   source: DataSource;
+  /** 最近一次成功同步或手动校准的时间（即 lastSuccessAt，失败不覆盖） */
   updatedAt: number | null;
+  /** 最近一次尝试同步的时间（无论成功或失败） */
+  lastAttemptAt?: number | null;
   metrics: BenefitMetrics;
   /** 检测到未登录或其他提示信息 */
   message?: string;
@@ -123,6 +126,24 @@ export interface UserSettings {
   wasteAlertEnabled: boolean;
   /** 低频定时自动同步间隔（分钟）：0 表示关闭，最低 60 分钟（1 小时） */
   autoSyncIntervalMinutes: number;
+  /** 是否开启桌面共享（通过可选 nativeMessaging 写入本地只读快照） */
+  desktopShareEnabled: boolean;
+}
+
+export type DesktopBridgeStatus =
+  | 'disabled'
+  | 'permission_denied'
+  | 'host_missing'
+  | 'connected'
+  | 'conflict_other_profile'
+  | 'error';
+
+export interface DesktopBridgeState {
+  /** 当前 Chrome 配置文件的唯一发布者标识（防止多 Profile 互相覆盖快照） */
+  publisherId: string;
+  status: DesktopBridgeStatus;
+  lastPushedAt: number | null;
+  lastError?: string;
 }
 
 export interface HubStorageState {
@@ -130,6 +151,7 @@ export interface HubStorageState {
   settings: UserSettings;
   planDetection: PlanDetectionState;
   syncProgress: SyncProgressState;
+  desktopBridge: DesktopBridgeState;
   benefits: Record<BenefitId, BenefitRecord>;
 }
 
@@ -162,7 +184,10 @@ export type RuntimeMessage =
   | { type: 'SYNC_ALL'; force?: boolean; automatic?: boolean }
   | { type: 'SYNC_SINGLE'; benefitId: SyncableBenefitId }
   | { type: 'PASSIVE_PARSE_RESULT'; payload: ParsedSiteResult }
-  | { type: 'EXTRACT_PAGE_DATA'; benefitId: SyncableBenefitId };
+  | { type: 'EXTRACT_PAGE_DATA'; benefitId: SyncableBenefitId }
+  | { type: 'DESKTOP_BRIDGE_PUSH'; forceTakeover?: boolean }
+  | { type: 'DESKTOP_BRIDGE_CLEAR' }
+  | { type: 'DESKTOP_BRIDGE_PING' };
 
 export interface RuntimeResponse {
   ok: boolean;

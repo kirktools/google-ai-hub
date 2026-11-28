@@ -29,6 +29,9 @@
     "tabs",
     "alarms"
   ],
+  "optional_permissions": [
+    "nativeMessaging"
+  ],
   "host_permissions": [
     "https://one.google.com/*",
     "https://aistudio.google.com/*",

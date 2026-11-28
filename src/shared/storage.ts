@@ -3,6 +3,7 @@ import type {
   BenefitId,
   BenefitMetrics,
   BenefitRecord,
+  DesktopBridgeState,
   HubStorageState,
   ParsedSiteResult,
   SyncProgressState,
@@ -12,12 +13,24 @@ import type {
 export const STORAGE_KEY = 'google_ai_hub_state_v1';
 const SCHEMA_VERSION = 1;
 
+function generatePublisherId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // fallback below
+  }
+  return `pub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function createEmptyBenefit(id: BenefitId): BenefitRecord {
   return {
     id,
     status: 'idle',
     source: 'default',
     updatedAt: null,
+    lastAttemptAt: null,
     metrics: {},
     manualOverride: null,
   };
@@ -40,6 +53,7 @@ export function createInitialState(): HubStorageState {
       collapsedCards: ['ecosystem'],
       wasteAlertEnabled: true,
       autoSyncIntervalMinutes: 60,
+      desktopShareEnabled: false,
     },
     planDetection: {
       detectedPlanId: null,
@@ -55,6 +69,11 @@ export function createInitialState(): HubStorageState {
       currentLabel: '',
       lastSyncedAt: null,
       lastCooldownUntil: null,
+    },
+    desktopBridge: {
+      publisherId: generatePublisherId(),
+      status: 'disabled',
+      lastPushedAt: null,
     },
     benefits,
   };
@@ -85,6 +104,7 @@ export function normalizeState(raw: unknown): HubStorageState {
     typeof rawInterval === 'number' && rawInterval >= 60 ? Math.floor(rawInterval) : 0;
   mergedSettings.progressBarMode =
     mergedSettings.progressBarMode === 'used' ? 'used' : 'remaining';
+  mergedSettings.desktopShareEnabled = Boolean(mergedSettings.desktopShareEnabled);
 
   const mergedBenefits = { ...base.benefits };
   if (data.benefits && typeof data.benefits === 'object') {
@@ -118,6 +138,21 @@ export function normalizeState(raw: unknown): HubStorageState {
     }
   }
 
+  const rawBridge = data.desktopBridge;
+  const mergedDesktopBridge: DesktopBridgeState = {
+    publisherId:
+      typeof rawBridge?.publisherId === 'string' && rawBridge.publisherId.trim()
+        ? rawBridge.publisherId
+        : base.desktopBridge.publisherId,
+    status: mergedSettings.desktopShareEnabled
+      ? (rawBridge?.status ?? 'disabled')
+      : rawBridge?.status === 'permission_denied'
+        ? 'permission_denied'
+        : 'disabled',
+    lastPushedAt: typeof rawBridge?.lastPushedAt === 'number' ? rawBridge.lastPushedAt : null,
+    lastError: typeof rawBridge?.lastError === 'string' ? rawBridge.lastError : undefined,
+  };
+
   return {
     version: SCHEMA_VERSION,
     settings: mergedSettings,
@@ -129,6 +164,7 @@ export function normalizeState(raw: unknown): HubStorageState {
       ...base.syncProgress,
       ...(data.syncProgress ?? {}),
     },
+    desktopBridge: mergedDesktopBridge,
     benefits: mergedBenefits,
   };
 }
@@ -158,12 +194,25 @@ export async function updateSyncProgress(
   return state;
 }
 
+export async function updateDesktopBridgeState(
+  patch: Partial<DesktopBridgeState>
+): Promise<HubStorageState> {
+  const state = await loadState();
+  state.desktopBridge = {
+    ...state.desktopBridge,
+    ...patch,
+  };
+  await saveState(state);
+  return state;
+}
+
 export async function applyParsedSiteResult(
   parsed: ParsedSiteResult
-): Promise<HubStorageState> {
+): Promise<{ state: HubStorageState; accountChanged: boolean }> {
   const state = await loadState();
   const now = Date.now();
   const prev = state.benefits[parsed.benefitId] ?? createEmptyBenefit(parsed.benefitId);
+  const prevAccountLabel = state.planDetection.detectedAccountLabel;
 
   // 如果本次只是低置信度 fallback，保留用户手动校准值，也保留上一次已成功同步的有效数值（防止偶发超时把好数据冲掉）
   const keepManual = parsed.status === 'fallback' && Boolean(prev.manualOverride);
@@ -185,12 +234,16 @@ export async function applyParsedSiteResult(
         : 'default',
     updatedAt:
       keepManual || keepPreviousMetrics ? prev.updatedAt : parsed.status === 'fallback' ? null : now,
+    lastAttemptAt: now,
     metrics: keepManual || keepPreviousMetrics ? prev.metrics : parsed.metrics,
     message: parsed.message,
     debugInfo: parsed.debugInfo,
   };
 
-  // 更新识别到的当前账号展示名（仅本地展示）
+  // 更新识别到的当前账号展示名（仅本地展示）；若发生账号切换，标记以便清理旧桌面快照
+  const accountChanged = Boolean(
+    prevAccountLabel && parsed.accountLabel && prevAccountLabel !== parsed.accountLabel
+  );
   if (parsed.accountLabel) {
     state.planDetection.detectedAccountLabel = parsed.accountLabel;
   }
@@ -217,7 +270,7 @@ export async function applyParsedSiteResult(
   }
 
   await saveState(state);
-  return state;
+  return { state, accountChanged };
 }
 
 export async function saveManualCalibration(
@@ -268,6 +321,7 @@ export async function exportBackupJson(): Promise<string> {
     data: {
       ...state,
       benefits: sanitizedBenefits,
+      desktopBridge: undefined,
       planDetection: {
         ...state.planDetection,
         detectedAccountLabel: undefined,

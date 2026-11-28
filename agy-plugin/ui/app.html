@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Google AI Hub</title>
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #64748b;
+        --accent: #4f46e5;
+        --accent-soft: #eef2ff;
+        --bar-bg: #e2e8f0;
+        --bar-rem: linear-gradient(90deg, #10b981, #14b8a6);
+        --bar-used: linear-gradient(90deg, #3b82f6, #6366f1);
+        --bar-warn: linear-gradient(90deg, #f43f5e, #f97316);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #020617;
+          --surface: #0f172a;
+          --border: #1e293b;
+          --text: #f8fafc;
+          --muted: #94a3b8;
+          --accent: #818cf8;
+          --accent-soft: rgba(99, 102, 241, 0.16);
+          --bar-bg: #1e293b;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 10px 12px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+      }
+      .header-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .title-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .title {
+        font-weight: 700;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      .pill {
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 600;
+        background: var(--accent-soft);
+        color: var(--accent);
+        white-space: nowrap;
+      }
+      .sub {
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      button {
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        border-radius: 7px;
+        padding: 4px 9px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+      }
+      button:hover { border-color: var(--accent); color: var(--accent); }
+      button:active { transform: scale(0.97); }
+      main {
+        padding: 12px 14px 20px;
+        display: grid;
+        gap: 10px;
+        max-width: 720px;
+        margin: 0 auto;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .card-title { font-weight: 600; font-size: 13px; }
+      .badge {
+        font-size: 10px;
+        font-weight: 600;
+        padding: 2px 7px;
+        border-radius: 999px;
+      }
+      .badge-ok { background: rgba(16, 185, 129, 0.14); color: #10b981; }
+      .badge-warn { background: rgba(245, 158, 11, 0.16); color: #f59e0b; }
+      .badge-idle { background: rgba(148, 163, 184, 0.18); color: var(--muted); }
+      .group { display: flex; flex-direction: column; gap: 6px; }
+      .group + .group { border-top: 1px solid var(--border); padding-top: 8px; }
+      .group-title { font-size: 12px; font-weight: 600; }
+      .bar-meta {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 3px;
+      }
+      .bar-meta strong { color: var(--text); }
+      .track {
+        height: 7px;
+        border-radius: 999px;
+        background: var(--bar-bg);
+        overflow: hidden;
+      }
+      .fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+      .reset { font-size: 11px; color: var(--accent); font-weight: 500; }
+      .foot { font-size: 10.5px; color: var(--muted); }
+      .empty {
+        text-align: center;
+        padding: 28px 16px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="header">
+      <div class="header-top">
+        <div class="title-row">
+          <span class="title">Google AI Hub</span>
+          <span id="plan-pill" class="pill">加载中…</span>
+        </div>
+        <button id="btn-reload" type="button">重新读取</button>
+      </div>
+      <div id="updated-sub" class="sub">本地只读快照</div>
+    </header>
+    <main id="root"></main>
+
+    <script>
+      const rootEl = document.getElementById('root');
+      const planPillEl = document.getElementById('plan-pill');
+      const updatedSubEl = document.getElementById('updated-sub');
+      const btnReload = document.getElementById('btn-reload');
+
+      let currentMode = 'live';
+      let rpcSeq = 1;
+      const pending = new Map();
+
+      window.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.id && pending.has(msg.id)) {
+          const { resolve, reject } = pending.get(msg.id);
+          pending.delete(msg.id);
+          if (msg.error) reject(new Error(msg.error.message || 'RPC error'));
+          else resolve(msg.result);
+        }
+        if (msg.method === 'ui/notifications/tool-result') {
+          try {
+            const text = msg.params?.content?.[0]?.text;
+            if (text) {
+              const parsed = JSON.parse(text);
+              if (parsed.initialMode === 'mock' || parsed.initialMode === 'live') {
+                currentMode = parsed.initialMode;
+                void loadSnapshot();
+              }
+            }
+          } catch {}
+        }
+      });
+
+      function callHost(method, params) {
+        return new Promise((resolve, reject) => {
+          const id = rpcSeq++;
+          pending.set(id, { resolve, reject });
+          window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+          setTimeout(() => {
+            if (pending.has(id)) {
+              pending.delete(id);
+              reject(new Error('timeout'));
+            }
+          }, 8000);
+        });
+      }
+
+      function formatRel(ts) {
+        if (!ts) return '尚未同步';
+        const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+        if (sec < 60) return '刚刚';
+        const min = Math.floor(sec / 60);
+        if (min < 60) return `${min} 分钟前`;
+        const hr = Math.floor(min / 60);
+        if (hr < 24) return `${hr} 小时前`;
+        return `${Math.floor(hr / 24)} 天前`;
+      }
+
+      function escapeHtml(s) {
+        return String(s ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
+
+      function renderPayload(data) {
+        if (!data || data.state !== 'loaded' || !data.snapshot) {
+          planPillEl.textContent = '未连接快照';
+          updatedSubEl.textContent = data?.snapshotPath ? `快照路径：${data.snapshotPath}` : '本地只读快照';
+          rootEl.innerHTML = `<div class="card empty">${escapeHtml(data?.message || '尚未读取到本地快照')}</div>`;
+          return;
+        }
+
+        const snap = data.snapshot;
+        const isRem = snap.progressBarMode !== 'used';
+        planPillEl.textContent = snap.plan?.name || 'Google AI';
+        updatedSubEl.textContent = `快照更新：${formatRel(snap.exportedAt)}（只读）`;
+
+        const cardsHtml = (snap.cardOrder || []).map((id) => {
+          const p = snap.platforms?.[id];
+          if (!p) return '';
+          const badgeClass = p.isCached
+            ? 'badge-warn'
+            : p.status === 'synced'
+              ? 'badge-ok'
+              : 'badge-idle';
+          const badgeText = p.isCached
+            ? '刷新失败 · 缓存'
+            : p.status === 'synced'
+              ? '已同步'
+              : p.status === 'unauthenticated'
+                ? '未登录'
+                : '待同步';
+
+          const groupsHtml =
+            p.groups && p.groups.length > 0
+              ? p.groups
+                  .map((g) => {
+                    const titleHtml =
+                      p.groups.length > 1
+                        ? `<div class="group-title">${escapeHtml(g.title)}</div>`
+                        : '';
+                    const barsHtml = (g.bars || [])
+                      .map((b) => {
+                        const pct = isRem ? b.remainingPercent : b.usedPercent;
+                        const fillBg =
+                          b.usedPercent >= 85
+                            ? 'var(--bar-warn)'
+                            : isRem
+                              ? 'var(--bar-rem)'
+                              : 'var(--bar-used)';
+                        const text = isRem
+                          ? `剩 ${b.remainingPercent}% · 已用 ${b.usedPercent}%`
+                          : `已用 ${b.usedPercent}% · 剩 ${b.remainingPercent}%`;
+                        return `
+                          <div>
+                            <div class="bar-meta">
+                              <span>${escapeHtml(b.label)}${isRem ? '剩余' : '已用'}</span>
+                              <strong>${text}</strong>
+                            </div>
+                            <div class="track">
+                              <div class="fill" style="width:${Math.max(pct > 0 ? 4 : 0, pct)}%;background:${fillBg}"></div>
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join('');
+                    const resetHtml = g.resetText
+                      ? `<div class="reset">${escapeHtml(g.resetText)}</div>`
+                      : '';
+                    return `<div class="group">${titleHtml}${barsHtml}${resetHtml}</div>`;
+                  })
+                  .join('')
+              : `<div class="sub">${escapeHtml(p.summaryText)}</div>`;
+
+          const timeLine = p.isCached
+            ? `上次成功：${formatRel(p.lastSuccessAt)}（缓存）`
+            : `更新：${formatRel(p.lastSuccessAt)}`;
+
+          return `
+            <section class="card">
+              <div class="card-head">
+                <span class="card-title">${escapeHtml(p.title)}</span>
+                <span class="badge ${badgeClass}">${badgeText}</span>
+              </div>
+              ${groupsHtml}
+              <div class="foot">${timeLine}</div>
+            </section>
+          `;
+        });
+
+        rootEl.innerHTML = cardsHtml.join('');
+      }
+
+      async function loadSnapshot() {
+        try {
+          const result = await callHost('tools/call', {
+            name: 'read_desktop_snapshot',
+            arguments: { mode: currentMode },
+          });
+          const text = result?.content?.[0]?.text;
+          renderPayload(text ? JSON.parse(text) : null);
+        } catch (err) {
+          rootEl.innerHTML = `<div class="card empty">读取本地快照失败：${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      btnReload.addEventListener('click', () => {
+        btnReload.textContent = '读取中…';
+        void loadSnapshot().finally(() => {
+          btnReload.textContent = '已刷新 ✓';
+          setTimeout(() => {
+            btnReload.textContent = '重新读取';
+          }, 1500);
+        });
+      });
+
+      // 可见时低频自动重读（30 秒）；隐藏时完全暂停
+      setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          void loadSnapshot();
+        }
+      }, 30000);
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          void loadSnapshot();
+        }
+      });
+
+      void callHost('ui/initialize', {
+        appInfo: { name: 'google-ai-hub', version: '0.1.0' },
+        appCapabilities: {},
+        protocolVersion: '2026-01-26',
+      })
+        .then(() => {
+          window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized' }, '*');
+          return loadSnapshot();
+        })
+        .catch(() => loadSnapshot());
+    </script>
+  </body>
+</html>

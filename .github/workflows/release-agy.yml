@@ -1,0 +1,58 @@
+name: Release AGY MCP App Plugin
+
+on:
+  push:
+    tags:
+      - 'agy-v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-agy:
+    runs-on: ubuntu-latest
+    outputs:
+      agy_version: ${{ steps.publish.outputs.agy_version }}
+      agy_tag: ${{ steps.publish.outputs.agy_tag }}
+      agy_sha256: ${{ steps.publish.outputs.agy_sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Package AGY MCP App plugin
+        run: bash agy-plugin/package-agy.sh
+      - name: Create GitHub Release (make_latest=false)
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#agy-v}"
+          SHA256="$(sha256sum agy-plugin/build/google-ai-hub-agy-plugin.zip | awk '{print $1}')"
+          gh release create "$TAG" \
+            agy-plugin/build/google-ai-hub-agy-plugin.zip \
+            agy-plugin/build/SHA256SUMS.txt \
+            --title "Google AI Hub AGY Plugin ${TAG}" \
+            --latest=false \
+            --prerelease \
+            --notes "Antigravity MCP App 只读侧边栏与全局页插件。绝不覆盖 Chrome 扩展的 GitHub latest 指针。"
+          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "google-ai-hub-agy-plugin.zip"
+          echo "agy_version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "agy_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "agy_sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+
+  update-versions-manifest:
+    needs: release-agy
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      ref: master
+      manifest_component: agyPlugin
+      manifest_version: ${{ needs.release-agy.outputs.agy_version }}
+      manifest_tag: ${{ needs.release-agy.outputs.agy_tag }}
+      manifest_download_url: https://github.com/kirktools/google-ai-hub/releases/download/${{ needs.release-agy.outputs.agy_tag }}/google-ai-hub-agy-plugin.zip
+      manifest_release_url: https://github.com/kirktools/google-ai-hub/releases/tag/${{ needs.release-agy.outputs.agy_tag }}
+      manifest_sha256: ${{ needs.release-agy.outputs.agy_sha256 }}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpCircle, BellRing, Copy, Download, ExternalLink, X } from 'lucide-react';
+import { ArrowUpCircle, BellRing, Check, Copy, Download, ExternalLink, X } from 'lucide-react';
 import { BENEFIT_CATALOG, PLAN_DEFINITIONS } from '../shared/plans';
 import {
   buildAiUpdatePrompt,
@@ -47,6 +47,7 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [copiedAiUpdate, setCopiedAiUpdate] = useState(false);
   const hasAutoSyncedRef = useRef(false);
 
   const showToast = (msg: string) => {
@@ -317,15 +318,26 @@ export function App() {
                     onClick={() => {
                       void navigator.clipboard
                         .writeText(buildAiUpdatePrompt(updateInfo.downloadUrl))
-                        .then(() =>
-                          showToast('已复制 AI 更新指令，直接发给 AI 助手即可自动覆盖更新')
-                        )
+                        .then(() => {
+                          setCopiedAiUpdate(true);
+                          window.setTimeout(() => setCopiedAiUpdate(false), 2000);
+                          showToast('已复制 AI 更新指令，直接发给 AI 助手即可自动覆盖更新');
+                        })
                         .catch(() => showToast('复制失败，请手动下载新版 ZIP'));
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/80 bg-white/80 px-2 py-1 text-[11px] font-medium text-emerald-800 transition hover:bg-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-300/80 bg-white/80 px-2 py-1 text-[11px] font-medium text-emerald-800 transition hover:bg-white active:scale-[0.97] dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
                   >
-                    <Copy className="h-3 w-3" />
-                    AI 更新指令
+                    {copiedAiUpdate ? (
+                      <>
+                        <Check className="h-3 w-3" />
+                        已复制指令
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        AI 更新指令
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"

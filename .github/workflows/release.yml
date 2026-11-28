@@ -11,6 +11,10 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      chrome_version: ${{ steps.publish.outputs.chrome_version }}
+      chrome_tag: ${{ steps.publish.outputs.chrome_tag }}
+      chrome_sha256: ${{ steps.publish.outputs.chrome_sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -24,16 +28,25 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build and package extension
         run: pnpm package
-      - name: Create GitHub Release
+      - name: Create and verify GitHub Release (latest)
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          SHA256="$(sha256sum release/google-ai-hub-chrome.zip | awk '{print $1}')"
           gh release create "$TAG" \
             release/google-ai-hub-*.zip \
             release/SHA256SUMS.txt \
             --title "Google AI Hub ${TAG}" \
+            --latest \
             --generate-notes
+          # 附件上传验证：确认固定文件名 google-ai-hub-chrome.zip 已挂到该 Release 后再输出给官网清单
+          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "google-ai-hub-chrome.zip"
+          echo "chrome_version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "chrome_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "chrome_sha256=${SHA256}" >> "$GITHUB_OUTPUT"
 
   deploy-site:
     needs: release
@@ -44,3 +57,9 @@ jobs:
     uses: ./.github/workflows/pages.yml
     with:
       ref: ${{ github.ref }}
+      manifest_component: chrome
+      manifest_version: ${{ needs.release.outputs.chrome_version }}
+      manifest_tag: ${{ needs.release.outputs.chrome_tag }}
+      manifest_download_url: https://github.com/kirktools/google-ai-hub/releases/download/${{ needs.release.outputs.chrome_tag }}/google-ai-hub-chrome.zip
+      manifest_release_url: https://github.com/kirktools/google-ai-hub/releases/tag/${{ needs.release.outputs.chrome_tag }}
+      manifest_sha256: ${{ needs.release.outputs.chrome_sha256 }}
