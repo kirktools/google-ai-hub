@@ -40,18 +40,25 @@ if (existsSync(manifestPath)) {
   }
 }
 
+const entry = {
+  version: version.replace(/^v/i, ''),
+  tag,
+  downloadUrl,
+  releaseUrl,
+  sha256,
+  minCompatibleSchemaVersion: minSchema,
+};
+
+if (current.manifestVersion === 1 && Object.entries(entry).every(([key, value]) => current[component]?.[key] === value)) {
+  console.log(`site/versions.json [${component}] already matches ${version} (${tag})`);
+  process.exit(0);
+}
+
 const next = {
   ...current,
   manifestVersion: 1,
   updatedAt: new Date().toISOString(),
-  [component]: {
-    version: version.replace(/^v/i, ''),
-    tag,
-    downloadUrl,
-    releaseUrl,
-    sha256,
-    minCompatibleSchemaVersion: minSchema,
-  },
+  [component]: entry,
 };
 
 writeFileSync(manifestPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
