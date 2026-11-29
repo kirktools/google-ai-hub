@@ -24,11 +24,17 @@ swiftc -O \
   -framework SwiftUI \
   -framework AppKit \
   "${SCRIPT_DIR}/Sources/SnapshotStore.swift" \
+  "${SCRIPT_DIR}/Sources/UpdateStore.swift" \
+  "${SCRIPT_DIR}/Sources/MacUpdateInstaller.swift" \
   "${SCRIPT_DIR}/Sources/GoogleAIHubMenuBarApp.swift" \
   -o "${APP_BUNDLE}/Contents/MacOS/GoogleAIHubMenuBar"
 chmod 755 "${APP_BUNDLE}/Contents/MacOS/GoogleAIHubMenuBar"
 
 cp "${SCRIPT_DIR}/Info.plist" "${APP_BUNDLE}/Contents/Info.plist"
+
+echo "==> 2.5. Applying local ad-hoc code signature for Apple Silicon..."
+codesign --force --sign - "${APP_BUNDLE}/Contents/Helpers/google-ai-hub-host"
+codesign --force --deep --sign - "${APP_BUNDLE}"
 
 echo "==> 3. Packaging developer preview ZIP..."
 (cd "${BUILD_DIR}" && zip -r -X -q "google-ai-hub-macos-preview.zip" "Google AI Hub.app")

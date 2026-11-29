@@ -12,6 +12,10 @@ bash desktop/macos/build-macos.sh
 open "desktop/macos/build/Google AI Hub.app"
 ```
 
+## 应用更新
+
+展开菜单栏看板时会静默检查 macOS 版本，底部「检查更新」可以手动查询。点击「下载并更新」会校验 ZIP 的 SHA-256 和 App 身份，原位替换并重新启动。新版打开失败时会尝试恢复旧版。现有 Chrome 桥接和本地快照继续使用。未公证的预览包仍可能被 macOS 阻止打开，可从发布页手动下载。
+
 ## 绑定 Chrome 扩展
 
 1. 打开 Chrome 扩展 **Google AI Hub → 设置 → 桌面共享 → 点击「复制扩展 ID」**；

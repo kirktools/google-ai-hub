@@ -1,25 +1,61 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createUpdateChecker } from './update-check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const APP_URI = 'ui://google-ai-hub/app.html';
 const UI_HTML_PATH = resolve(__dirname, 'ui/app.html');
 const DEFAULT_MOCK = process.env.GOOGLE_AI_HUB_MOCK === '1';
+const pluginVersion = JSON.parse(readFileSync(resolve(__dirname, 'plugin.json'), 'utf8')).version;
+const checkPluginUpdate = createUpdateChecker(pluginVersion);
+
+function getDataDir() {
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
+    return join(localAppData, 'GoogleAIHub');
+  }
+  if (process.platform === 'darwin') {
+    return join(homedir(), 'Library', 'Application Support', 'GoogleAIHub');
+  }
+  return join(homedir(), '.local', 'share', 'GoogleAIHub');
+}
+
+function getUpdateStatePath() {
+  return join(getDataDir(), 'agy-update-state.json');
+}
+
+function readDismissedVersion() {
+  try {
+    const p = getUpdateStatePath();
+    if (!existsSync(p)) return undefined;
+    const data = JSON.parse(readFileSync(p, 'utf8'));
+    return typeof data?.dismissedVersion === 'string' ? data.dismissedVersion : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeDismissedVersion(version) {
+  try {
+    const dir = getDataDir();
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      getUpdateStatePath(),
+      JSON.stringify({ dismissedVersion: version || null }, null, 2),
+      { encoding: 'utf8', mode: 0o600 }
+    );
+  } catch {
+    // 忽略写入异常
+  }
+}
 
 function getSnapshotPath() {
   if (process.env.GOOGLE_AI_HUB_SNAPSHOT_PATH) {
     return process.env.GOOGLE_AI_HUB_SNAPSHOT_PATH;
   }
-  if (process.platform === 'win32') {
-    const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
-    return join(localAppData, 'GoogleAIHub', 'snapshot.json');
-  }
-  if (process.platform === 'darwin') {
-    return join(homedir(), 'Library', 'Application Support', 'GoogleAIHub', 'snapshot.json');
-  }
-  return join(homedir(), '.local', 'share', 'GoogleAIHub', 'snapshot.json');
+  return join(getDataDir(), 'snapshot.json');
 }
 
 function buildMockSnapshot() {
@@ -218,6 +254,18 @@ function readSnapshotResult(requestedMode) {
 
 const TOOLS = [
   {
+    name: 'check_plugin_update',
+    description: 'Check the public Google AI Hub AGY release manifest.',
+    inputSchema: { type: 'object', properties: { force: { type: 'boolean' } } },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'dismiss_plugin_update',
+    description: 'Persist dismissed update version locally for the AGY plugin UI.',
+    inputSchema: { type: 'object', properties: { version: { type: 'string' } } },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
     name: 'open_google_ai_hub',
     description: 'Open the Google AI Hub quota dashboard panel (global page or side pane).',
     inputSchema: {
@@ -264,7 +312,7 @@ function sendJsonRpc(msg) {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
 
-function handleRequest(req) {
+async function handleRequest(req) {
   const { id, method, params } = req;
 
   if (method === 'initialize') {
@@ -274,7 +322,7 @@ function handleRequest(req) {
       result: {
         protocolVersion: '2024-11-05',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'google-ai-hub-agy-plugin', version: '0.1.0' },
+        serverInfo: { name: 'google-ai-hub-agy-plugin', version: pluginVersion },
       },
     });
   }
@@ -316,7 +364,7 @@ function handleRequest(req) {
         error: { code: -32602, message: `Unknown resource: ${params?.uri}` },
       });
     }
-    const html = readFileSync(UI_HTML_PATH, 'utf8');
+    const html = readFileSync(UI_HTML_PATH, 'utf8').replace('__PLUGIN_VERSION__', () => JSON.stringify(pluginVersion));
     return sendJsonRpc({
       jsonrpc: '2.0',
       id,
@@ -335,6 +383,30 @@ function handleRequest(req) {
   if (method === 'tools/call') {
     const toolName = params?.name;
     const args = params?.arguments ?? {};
+
+    if (toolName === 'check_plugin_update') {
+      const force = args.force === true;
+      const result = await checkPluginUpdate(force);
+      if (force) writeDismissedVersion(undefined);
+      const dismissedVersion = readDismissedVersion();
+      return sendJsonRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify({ ...result, dismissedVersion }) }],
+        },
+      });
+    }
+
+    if (toolName === 'dismiss_plugin_update') {
+      const version = typeof args.version === 'string' ? args.version.trim() : '';
+      writeDismissedVersion(version || undefined);
+      return sendJsonRpc({
+        jsonrpc: '2.0',
+        id,
+        result: { content: [{ type: 'text', text: JSON.stringify({ ok: true }) }] },
+      });
+    }
 
     if (toolName === 'open_google_ai_hub') {
       // 模型入口工具只返回最小状态，绝不把额度明细塞入普通工具结果或聊天上下文
@@ -389,7 +461,12 @@ process.stdin.on('data', (chunk) => {
     const trimmed = line.trim();
     if (!trimmed) continue;
     try {
-      handleRequest(JSON.parse(trimmed));
+      const request = JSON.parse(trimmed);
+      void handleRequest(request).catch(() => {
+        if (request?.id !== undefined) {
+          sendJsonRpc({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: 'Internal error' } });
+        }
+      });
     } catch {
       // 忽略畸形行
     }

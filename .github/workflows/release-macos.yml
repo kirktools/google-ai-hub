@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Verify app version matches tag
+        run: test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' desktop/macos/Info.plist)" = "${GITHUB_REF_NAME#macos-v}"
       - name: Build macOS preview bundle
         run: bash desktop/macos/build-macos.sh
       - name: Create GitHub Release (make_latest=false)

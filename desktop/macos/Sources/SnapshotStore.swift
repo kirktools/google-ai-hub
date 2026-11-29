@@ -79,8 +79,35 @@ final class SnapshotStore: ObservableObject {
         }
 
         ensureDirExists()
+        syncBundledNativeHostIfInstalled()
         reloadNow()
         startWatchingParentDirectory()
+    }
+
+    /// 若用户之前已注册过本地桥接宿主，App 升级启动时自动将包内新版宿主原子同步过去
+    private func syncBundledNativeHostIfInstalled() {
+        let fm = FileManager.default
+        let bundledHost = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Helpers/google-ai-hub-host")
+        let targetHost = snapshotDirURL
+            .appendingPathComponent("bin/google-ai-hub-host")
+        guard fm.isExecutableFile(atPath: bundledHost.path),
+              fm.fileExists(atPath: targetHost.path),
+              let bundledData = try? Data(contentsOf: bundledHost) else {
+            return
+        }
+        if let existingData = try? Data(contentsOf: targetHost), existingData == bundledData {
+            return
+        }
+        let tmpURL = targetHost.deletingLastPathComponent()
+            .appendingPathComponent("google-ai-hub-host.tmp.\(ProcessInfo.processInfo.processIdentifier)")
+        do {
+            try bundledData.write(to: tmpURL, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tmpURL.path)
+            _ = Darwin.rename(tmpURL.path, targetHost.path)
+        } catch {
+            try? fm.removeItem(at: tmpURL)
+        }
     }
 
     deinit {

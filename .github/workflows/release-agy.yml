@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Verify plugin version matches tag
+        run: test "$(node -p "require('./agy-plugin/plugin.json').version")" = "${GITHUB_REF_NAME#agy-v}"
       - name: Package AGY MCP App plugin
         run: bash agy-plugin/package-agy.sh
       - name: Create GitHub Release (make_latest=false)

@@ -4,10 +4,11 @@ import AppKit
 @main
 struct GoogleAIHubMenuBarApp: App {
     @StateObject private var store = SnapshotStore()
+    @StateObject private var updates = UpdateStore()
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarContentView(store: store)
+            MenuBarContentView(store: store, updates: updates)
         } label: {
             if let dual = store.menuBarDualBars {
                 Image(nsImage: renderDualBarMenuIcon(
@@ -129,6 +130,8 @@ private func renderDualBarMenuIcon(
 
 struct MenuBarContentView: View {
     @ObservedObject var store: SnapshotStore
+    @ObservedObject var updates: UpdateStore
+    @State private var showUpdates = false
     @State private var showBridgeSetup = false
     @State private var extensionIdInput = ""
     @State private var setupStatusMessage: String?
@@ -139,7 +142,9 @@ struct MenuBarContentView: View {
             headerView
             Divider()
 
-            if showBridgeSetup {
+            if showUpdates {
+                updateView
+            } else if showBridgeSetup {
                 bridgeSetupView
             } else {
                 contentBodyView
@@ -153,6 +158,49 @@ struct MenuBarContentView: View {
             // 每次展开菜单栏面板时强制补读一次，兜底任何文件系统事件遗漏
             store.reloadNow()
         }
+        .task {
+            await updates.check()
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            MacUpdateInstaller.cleanupStaleBackups(nextTo: Bundle.main.bundleURL)
+        }
+    }
+
+    private var updateView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("应用更新").font(.headline)
+            Text("当前版本 v\(updates.currentVersion)").foregroundStyle(.secondary)
+
+            if updates.isChecking {
+                ProgressView("正在检查更新…").controlSize(.small)
+            } else if let message = updates.message {
+                Text(message).foregroundStyle(.secondary)
+            }
+
+            if let release = updates.availableRelease {
+                Text("发现新版本 v\(release.version)").font(.subheadline.bold())
+                Text("macOS 开发者预览版，未公证。").foregroundStyle(.secondary)
+                HStack {
+                    Button(updates.isInstalling ? "正在更新…" : "下载并更新") {
+                        Task { await updates.install() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(updates.isInstalling || updates.isChecking)
+                    if let url = URL(string: release.releaseUrl) { Link("更新说明", destination: url) }
+                }
+                Button("暂不提醒此版本") {
+                    updates.dismiss()
+                    showUpdates = false
+                }
+                .disabled(updates.isInstalling)
+            }
+
+            Button("检查更新") { Task { await updates.check(force: true) } }
+                .disabled(updates.isChecking || updates.isInstalling)
+            Spacer()
+        }
+        .font(.system(size: 12))
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     @ViewBuilder
@@ -327,6 +375,7 @@ struct MenuBarContentView: View {
     private var footerView: some View {
         HStack(spacing: 10) {
             Button(showBridgeSetup ? "看板" : "绑定 Chrome") {
+                showUpdates = false
                 showBridgeSetup.toggle()
             }
             .buttonStyle(.borderless)
@@ -334,6 +383,16 @@ struct MenuBarContentView: View {
 
             Button("快照目录") {
                 NSWorkspace.shared.open(store.snapshotDirURL)
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 11))
+
+            Button(showUpdates ? "返回看板" : updates.shouldNotify ? "发现新版本" : "检查更新") {
+                showUpdates.toggle()
+                showBridgeSetup = false
+                if showUpdates && !updates.shouldNotify {
+                    Task { await updates.check(force: true) }
+                }
             }
             .buttonStyle(.borderless)
             .font(.system(size: 11))
