@@ -12,11 +12,28 @@ const desktopComponents = new Map([
     version: () => execFileSync('/usr/libexec/PlistBuddy', [
       '-c', 'Print CFBundleShortVersionString', 'desktop/macos/Info.plist',
     ], { cwd: rootDir, encoding: 'utf8' }).trim(),
+    setVersion: (path, version) => {
+      const build = Number(execFileSync('/usr/libexec/PlistBuddy', [
+        '-c', 'Print CFBundleVersion', path,
+      ], { encoding: 'utf8' }).trim());
+      if (!Number.isSafeInteger(build) || build < 1 || build >= Number.MAX_SAFE_INTEGER) {
+        throw new Error('macOS CFBundleVersion 必须是正整数。');
+      }
+      execFileSync('/usr/libexec/PlistBuddy', [
+        '-c', `Set CFBundleShortVersionString ${version}`,
+        '-c', `Set CFBundleVersion ${build + 1}`,
+        path,
+      ]);
+    },
   }],
   ['agy', {
     manifest: 'agy-plugin/plugin.json',
     build: 'agy-plugin/package-agy.sh',
     version: () => JSON.parse(readFileSync(resolve(rootDir, 'agy-plugin/plugin.json'), 'utf8')).version,
+    setVersion: (path, version) => {
+      const plugin = JSON.parse(readFileSync(path, 'utf8'));
+      writeFileSync(path, `${JSON.stringify({ ...plugin, version }, null, 2)}\n`, 'utf8');
+    },
   }],
 ]);
 
@@ -44,21 +61,35 @@ function bumpVersion(current, mode) {
 
 // 桌面端按各自清单发版，避免写入 Chrome 版本或标签。
 const args = process.argv.slice(2).filter((a) => a !== '--');
+if (args.includes('--all')) {
+  console.error('暂未支持 --all 联合发版。请使用 pnpm release、pnpm release macos 或 pnpm release agy。');
+  process.exit(1);
+}
 const isDryRun = args.includes('--dry-run') || args.includes('-n');
 const modeArg = args.find((a) => !a.startsWith('-')) ?? 'patch';
 
 if (desktopComponents.has(modeArg)) {
   const component = desktopComponents.get(modeArg);
+  const componentPath = resolve(rootDir, component.manifest);
   const git = (gitArgs) =>
     execFileSync('git', gitArgs, { cwd: rootDir, encoding: 'utf8' }).trim();
+  const positionals = args.filter(arg => !arg.startsWith('-'));
+  const versionMode = positionals[1] ?? 'patch';
+  const versionPattern = /^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/;
+  let originalManifest;
+  let stagedVersion = false;
+  let committedVersion = false;
   try {
-    if (args.some(arg => arg !== modeArg && arg !== '--dry-run' && arg !== '-n')) {
-      throw new Error(`用法：pnpm release ${modeArg} [--dry-run]；版本号取自 ${component.manifest}`);
+    if (positionals.length > 2 || args.some(arg => arg.startsWith('-') && arg !== '--dry-run' && arg !== '-n')) {
+      throw new Error(`用法：pnpm release ${modeArg} [patch|minor|major|current|x.y.z] [--dry-run]`);
     }
-    const version = component.version();
-    if (typeof version !== 'string' || !/^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/.test(version)) {
+    const currentVersion = component.version();
+    if (typeof currentVersion !== 'string' || !versionPattern.test(currentVersion)) {
       throw new Error(`组件版本号不合法：${component.manifest}`);
     }
+    const version = bumpVersion(currentVersion, versionMode);
+    if (!versionPattern.test(version)) throw new Error(`目标版本号不合法：${version}`);
+    const versionChanged = version !== currentVersion;
     const tag = `${modeArg}-v${version}`;
     const tagRef = `refs/tags/${tag}`;
     const branch = git(['branch', '--show-current']);
@@ -67,9 +98,10 @@ if (desktopComponents.has(modeArg)) {
     const pushArgs = ['push', '--atomic', 'origin', 'HEAD:refs/heads/master', `HEAD:${tagRef}`];
 
     if (isDryRun) {
-      console.log(`[DRY RUN] ${modeArg} ${version}（${component.manifest}）`);
+      console.log(`[DRY RUN] ${modeArg} ${currentVersion} → ${version}（${versionMode}）`);
       console.log(`当前分支：${branch || 'detached HEAD'}；工作区：${status ? '有未提交改动' : '干净'}`);
       console.log(`目标标签：${tag}${localTag ? '（本地已存在）' : ''}`);
+      if (versionChanged) console.log(`更新并提交 ${component.manifest}`);
       console.log(`bash ${component.build}`);
       console.log(`git ${pushArgs.join(' ')}`);
       process.exit(0);
@@ -78,11 +110,28 @@ if (desktopComponents.has(modeArg)) {
     if (localTag || git(['ls-remote', '--tags', 'origin', tagRef])) {
       throw new Error(`标签 ${tag} 已存在，请先核对既有发布记录。`);
     }
+    if (versionChanged) {
+      originalManifest = readFileSync(componentPath);
+      component.setVersion(componentPath, version);
+    }
     execFileSync('bash', [component.build], { cwd: rootDir, stdio: 'inherit' });
+    if (versionChanged) {
+      git(['add', '--', component.manifest]);
+      stagedVersion = true;
+      git(['commit', '-m', `chore: release ${tag}`, '--', component.manifest]);
+      committedVersion = true;
+    }
     execFileSync('git', pushArgs, { cwd: rootDir, stdio: 'inherit' });
     console.log(`已推送 ${tag}，查看构建、Release 及 Pages 部署进度：https://github.com/kirktools/google-ai-hub/actions`);
   } catch (error) {
     console.error(`发布中断：${error.message}`);
+    if (committedVersion) {
+      console.error(`本地版本提交已保留；排查推送问题后运行 pnpm release ${modeArg} current 重试。`);
+    } else if (originalManifest) {
+      if (stagedVersion) git(['restore', '--staged', '--', component.manifest]);
+      writeFileSync(componentPath, originalManifest);
+      console.error(`已恢复 ${component.manifest}。`);
+    }
     process.exit(1);
   }
   process.exit(0);

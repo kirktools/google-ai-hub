@@ -178,7 +178,7 @@ struct MenuBarContentView: View {
 
             if let release = updates.availableRelease {
                 Text("发现新版本 v\(release.version)").font(.subheadline.bold())
-                Text("macOS 开发者预览版，未公证。").foregroundStyle(.secondary)
+                Text("安装后，macOS 可能要求确认打开新版。").foregroundStyle(.secondary)
                 HStack {
                     Button(updates.isInstalling ? "正在更新…" : "下载并更新") {
                         Task { await updates.install() }

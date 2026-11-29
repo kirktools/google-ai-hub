@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const tag = process.argv[2];
+const releaseList = process.argv[3];
+const releasesUrl = 'https://github.com/kirktools/google-ai-hub/releases';
 if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '')) {
   throw new Error('用法：node scripts/release-notes.mjs v版本号');
 }
@@ -45,4 +47,23 @@ if (previous) {
   notes += `\n\n[完整变更 ${comparison}](https://github.com/kirktools/google-ai-hub/compare/${comparison})`;
 }
 
-process.stdout.write(`${notes}\n`);
+const releases = releaseList ? JSON.parse(readFileSync(releaseList, 'utf8')).flat() : [];
+const downloads = [
+  `- [Chrome 扩展 ${tag}](${releasesUrl}/download/${tag}/google-ai-hub-chrome.zip)`,
+];
+for (const { title, prefix, file } of [
+  { title: 'macOS 菜单栏 App', prefix: 'macos', file: 'google-ai-hub-macos-preview.zip' },
+  { title: 'AGY 插件', prefix: 'agy', file: 'google-ai-hub-agy-plugin.zip' },
+]) {
+  const pattern = new RegExp(`^${prefix}-v\\d+\\.\\d+\\.\\d+$`);
+  const newest = releases
+    .filter(release => !release.draft && pattern.test(release.tag_name) &&
+      release.assets?.some(asset => asset.name === file && asset.state === 'uploaded'))
+    .sort((a, b) => b.tag_name.localeCompare(a.tag_name, 'en', { numeric: true }))[0];
+  if (newest) {
+    const version = newest.tag_name.slice(prefix.length + 1);
+    downloads.push(`- [${title} ${version}](${releasesUrl}/download/${newest.tag_name}/${file})`);
+  }
+}
+
+process.stdout.write(`${notes}\n\n## 下载\n\n${downloads.join('\n')}\n`);

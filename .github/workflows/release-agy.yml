@@ -36,7 +36,6 @@ jobs:
             agy-plugin/build/SHA256SUMS.txt \
             --title "Google AI Hub AGY Plugin ${TAG}" \
             --latest=false \
-            --prerelease \
             --notes "Antigravity MCP App 只读侧边栏与全局页插件。绝不覆盖 Chrome 扩展的 GitHub latest 指针。"
           gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "google-ai-hub-agy-plugin.zip"
           echo "agy_version=${VERSION}" >> "$GITHUB_OUTPUT"

@@ -101,11 +101,14 @@ pnpm release current
 pnpm release macos --dry-run
 pnpm release agy --dry-run
 
-pnpm release macos
+pnpm release macos        # 默认 patch，0.1.0 → 0.1.1
 pnpm release agy
+pnpm release macos minor
+pnpm release agy major
+pnpm release macos current
 ```
 
-桌面端命令在干净的 `master` 上按当前组件版本打包并推送标签。首版分别使用 `macos-v0.1.0` 和 `agy-v0.1.0`，并由 Actions 创建独立的预览 Release。发布时等上一端的 Pages 部署完成再发下一端。macOS 打包需在 macOS 上运行。
+桌面端命令在干净的 `master` 上更新、打包并提交所选组件的版本，支持 `patch`、`minor`、`major`、`current` 和具体版本号。使用 `current` 时沿用清单版本，适用于首次发布或重试尚未推送的标签。Actions 创建各自的普通 Release，仓库的 Latest 仍由 Chrome 发版维护。发布时等上一端的 Pages 部署完成再发下一端。macOS 打包需在 macOS 上运行。
 
 ### 4. 日常使用说明
 

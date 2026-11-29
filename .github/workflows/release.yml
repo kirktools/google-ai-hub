@@ -38,7 +38,13 @@ jobs:
           VERSION="${TAG#v}"
           SHA256="$(sha256sum release/google-ai-hub-chrome.zip | awk '{print $1}')"
           NOTES_FILE="$RUNNER_TEMP/google-ai-hub-release-notes.md"
-          node scripts/release-notes.mjs "$TAG" > "$NOTES_FILE"
+          RELEASE_LIST="$RUNNER_TEMP/google-ai-hub-release-list.json"
+          if gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RELEASE_LIST"; then
+            node scripts/release-notes.mjs "$TAG" "$RELEASE_LIST" > "$NOTES_FILE"
+          else
+            echo "::warning::无法查询独立组件的发布记录，本次仅列出 Chrome 下载。"
+            node scripts/release-notes.mjs "$TAG" > "$NOTES_FILE"
+          fi
           gh release create "$TAG" \
             release/google-ai-hub-*.zip \
             release/SHA256SUMS.txt \

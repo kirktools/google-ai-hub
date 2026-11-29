@@ -39,14 +39,14 @@ chmod 755 "${APP_BUNDLE}/Contents/MacOS/GoogleAIHubMenuBar"
 
 cp "${SCRIPT_DIR}/Info.plist" "${APP_BUNDLE}/Contents/Info.plist"
 
-echo "==> 2.5. Applying local ad-hoc code signature for Apple Silicon..."
+echo "==> 2.5. Applying ad-hoc code signature..."
 codesign --force --sign - "${APP_BUNDLE}/Contents/Helpers/google-ai-hub-host"
 codesign --force --deep --sign - "${APP_BUNDLE}"
 
-echo "==> 3. Packaging developer preview ZIP..."
+echo "==> 3. Packaging macOS ZIP..."
 (cd "${BUILD_DIR}" && zip -r -X -q "google-ai-hub-macos-preview.zip" "Google AI Hub.app")
 shasum -a 256 "${ZIP_OUT}" > "${BUILD_DIR}/SHA256SUMS.txt"
 
-echo "✅ Built macOS Developer Preview (unsigned/unnotarized):"
+echo "✅ Built macOS app (ad-hoc signed):"
 echo "   App: ${APP_BUNDLE}"
 echo "   ZIP: ${ZIP_OUT}"

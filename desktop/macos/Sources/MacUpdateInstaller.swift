@@ -13,7 +13,7 @@ enum MacUpdateInstaller {
             case .invalidChecksum: return "更新包 SHA-256 校验失败，已取消更新。"
             case .invalidApp: return "更新包内容与当前应用不匹配，已取消更新。"
             case .invalidLocation: return "当前 App 目录不可写。请把 App 移到可写的应用程序目录，重新打开后再更新。"
-            case .couldNotLaunch: return "macOS 未能打开新版，已恢复旧版。此预览版未公证，也可以从发布页手动下载。"
+            case .couldNotLaunch: return "macOS 未能打开新版，已恢复旧版。你也可以从发布页手动下载并按系统提示打开。"
             case .rollbackFailed(let backup): return "新版启动失败，自动恢复未完成。旧版备份位于 \(backup.path)。"
             }
         }
