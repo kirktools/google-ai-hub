@@ -15,7 +15,7 @@ struct MacUpdateRelease: Codable {
     var isValid: Bool {
         Self.versionParts(version) != nil &&
             tag == "macos-v\(version)" &&
-            downloadUrl == "\(Self.releaseRoot)/download/\(tag)/google-ai-hub-macos-preview.zip" &&
+            downloadUrl == "\(Self.releaseRoot)/download/\(tag)/google-ai-hub-macos.zip" &&
             releaseUrl == "\(Self.releaseRoot)/tag/\(tag)" &&
             sha256.range(of: #"^[a-fA-F0-9]{64}$"#, options: .regularExpression) != nil
     }

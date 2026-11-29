@@ -22,7 +22,7 @@ const written = heading === -1
   ? ''
   : lines.slice(heading + 1, nextHeading === -1 ? undefined : nextHeading).join('\n').trim();
 
-// 只查当前 Chrome 标签的先祖，避免把桌面端预览标签当作比较基准。
+// 只在当前 Chrome 标签的先祖中查找上一个 Chrome 版本。
 const commit = git('rev-parse', '--verify', `${tag}^{commit}`);
 const ancestors = git('rev-list', '--parents', '-n', '1', commit).split(' ');
 const previous = ancestors.length === 1
@@ -51,18 +51,20 @@ const releases = releaseList ? JSON.parse(readFileSync(releaseList, 'utf8')).fla
 const downloads = [
   `- [Chrome 扩展 ${tag}](${releasesUrl}/download/${tag}/google-ai-hub-chrome.zip)`,
 ];
-for (const { title, prefix, file } of [
-  { title: 'macOS 菜单栏 App', prefix: 'macos', file: 'google-ai-hub-macos-preview.zip' },
-  { title: 'AGY 插件', prefix: 'agy', file: 'google-ai-hub-agy-plugin.zip' },
+for (const { title, prefix, files } of [
+  { title: 'macOS 菜单栏 App', prefix: 'macos', files: ['google-ai-hub-macos.zip', 'google-ai-hub-macos-preview.zip'] },
+  { title: 'AGY 插件', prefix: 'agy', files: ['google-ai-hub-agy-plugin.zip'] },
 ]) {
   const pattern = new RegExp(`^${prefix}-v\\d+\\.\\d+\\.\\d+$`);
-  const newest = releases
-    .filter(release => !release.draft && pattern.test(release.tag_name) &&
-      release.assets?.some(asset => asset.name === file && asset.state === 'uploaded'))
-    .sort((a, b) => b.tag_name.localeCompare(a.tag_name, 'en', { numeric: true }))[0];
-  if (newest) {
-    const version = newest.tag_name.slice(prefix.length + 1);
-    downloads.push(`- [${title} ${version}](${releasesUrl}/download/${newest.tag_name}/${file})`);
+  const candidates = releases
+    .filter(release => !release.draft && pattern.test(release.tag_name))
+    .sort((a, b) => b.tag_name.localeCompare(a.tag_name, 'en', { numeric: true }));
+  for (const release of candidates) {
+    const file = files.find(name => release.assets?.some(asset => asset.name === name && asset.state === 'uploaded'));
+    if (!file) continue;
+    const version = release.tag_name.slice(prefix.length + 1);
+    downloads.push(`- [${title} ${version}](${releasesUrl}/download/${release.tag_name}/${file})`);
+    break;
   }
 }
 

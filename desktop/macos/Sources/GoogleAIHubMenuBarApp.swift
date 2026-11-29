@@ -247,7 +247,7 @@ struct MenuBarContentView: View {
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("本地只读快照 · 开发者预览版")
+                    Text("本地只读快照")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }

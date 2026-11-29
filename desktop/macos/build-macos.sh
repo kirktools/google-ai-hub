@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_DIR="${SCRIPT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/Google AI Hub.app"
-ZIP_OUT="${BUILD_DIR}/google-ai-hub-macos-preview.zip"
+ZIP_OUT="${BUILD_DIR}/google-ai-hub-macos.zip"
 MIN_VERSION="$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "${SCRIPT_DIR}/Info.plist")"
 
 mkdir -p /tmp/swift-module-cache
@@ -44,8 +44,11 @@ codesign --force --sign - "${APP_BUNDLE}/Contents/Helpers/google-ai-hub-host"
 codesign --force --deep --sign - "${APP_BUNDLE}"
 
 echo "==> 3. Packaging macOS ZIP..."
-(cd "${BUILD_DIR}" && zip -r -X -q "google-ai-hub-macos-preview.zip" "Google AI Hub.app")
-shasum -a 256 "${ZIP_OUT}" > "${BUILD_DIR}/SHA256SUMS.txt"
+(
+  cd "${BUILD_DIR}"
+  zip -r -X -q "${ZIP_OUT##*/}" "Google AI Hub.app"
+  shasum -a 256 "${ZIP_OUT##*/}" > SHA256SUMS.txt
+)
 
 echo "✅ Built macOS app (ad-hoc signed):"
 echo "   App: ${APP_BUNDLE}"
