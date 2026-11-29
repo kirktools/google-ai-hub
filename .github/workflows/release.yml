@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -36,12 +37,14 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           SHA256="$(sha256sum release/google-ai-hub-chrome.zip | awk '{print $1}')"
+          NOTES_FILE="$RUNNER_TEMP/google-ai-hub-release-notes.md"
+          node scripts/release-notes.mjs "$TAG" > "$NOTES_FILE"
           gh release create "$TAG" \
             release/google-ai-hub-*.zip \
             release/SHA256SUMS.txt \
             --title "Google AI Hub ${TAG}" \
             --latest \
-            --generate-notes
+            --notes-file "$NOTES_FILE"
           # 附件上传验证：确认固定文件名 google-ai-hub-chrome.zip 已挂到该 Release 后再输出给官网清单
           gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "google-ai-hub-chrome.zip"
           echo "chrome_version=${VERSION}" >> "$GITHUB_OUTPUT"
