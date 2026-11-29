@@ -52,7 +52,11 @@ const downloads = [
   `- [Chrome 扩展 ${tag}](${releasesUrl}/download/${tag}/google-ai-hub-chrome.zip)`,
 ];
 for (const { title, prefix, files } of [
-  { title: 'macOS 菜单栏 App', prefix: 'macos', files: ['google-ai-hub-macos.zip', 'google-ai-hub-macos-preview.zip'] },
+  {
+    title: 'macOS 菜单栏 App',
+    prefix: 'macos',
+    files: ['google-ai-hub-macos.dmg', 'google-ai-hub-macos.zip', 'google-ai-hub-macos-preview.zip'],
+  },
   { title: 'AGY 插件', prefix: 'agy', files: ['google-ai-hub-agy-plugin.zip'] },
 ]) {
   const pattern = new RegExp(`^${prefix}-v\\d+\\.\\d+\\.\\d+$`);

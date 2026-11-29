@@ -6,10 +6,11 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_DIR="${SCRIPT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/Google AI Hub.app"
 ZIP_OUT="${BUILD_DIR}/google-ai-hub-macos.zip"
+DMG_OUT="${BUILD_DIR}/google-ai-hub-macos.dmg"
 MIN_VERSION="$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "${SCRIPT_DIR}/Info.plist")"
 
 mkdir -p /tmp/swift-module-cache
-rm -rf "${APP_BUNDLE}" "${ZIP_OUT}"
+rm -rf "${APP_BUNDLE}" "${ZIP_OUT}" "${DMG_OUT}"
 mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${APP_BUNDLE}/Contents/Helpers" "${APP_BUNDLE}/Contents/Resources"
 TARGET_DIR="$(mktemp -d "${BUILD_DIR}/.targets.XXXXXX")"
 trap 'rm -r "${TARGET_DIR}"' EXIT
@@ -43,13 +44,20 @@ echo "==> 2.5. Applying ad-hoc code signature..."
 codesign --force --sign - "${APP_BUNDLE}/Contents/Helpers/google-ai-hub-host"
 codesign --force --deep --sign - "${APP_BUNDLE}"
 
-echo "==> 3. Packaging macOS ZIP..."
+echo "==> 3. Packaging macOS DMG and update ZIP..."
+DMG_SOURCE="${TARGET_DIR}/dmg"
+mkdir -p "${DMG_SOURCE}"
+ditto "${APP_BUNDLE}" "${DMG_SOURCE}/Google AI Hub.app"
+ln -s /Applications "${DMG_SOURCE}/Applications"
+hdiutil create -quiet -volname "Google AI Hub" -srcfolder "${DMG_SOURCE}" \
+  -fs HFS+ -format UDZO "${DMG_OUT}"
 (
   cd "${BUILD_DIR}"
   zip -r -X -q "${ZIP_OUT##*/}" "Google AI Hub.app"
-  shasum -a 256 "${ZIP_OUT##*/}" > SHA256SUMS.txt
+  shasum -a 256 "${DMG_OUT##*/}" "${ZIP_OUT##*/}" > SHA256SUMS.txt
 )
 
 echo "✅ Built macOS app (ad-hoc signed):"
 echo "   App: ${APP_BUNDLE}"
+echo "   DMG: ${DMG_OUT}"
 echo "   ZIP: ${ZIP_OUT}"

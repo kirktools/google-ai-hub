@@ -3,6 +3,10 @@
 > [!WARNING]
 > 下载包使用 ad-hoc 签名。首次打开或更新后，macOS 可能要求在「隐私与安全性」确认打开。
 
+## 安装
+
+从 [GitHub Releases](https://github.com/kirktools/google-ai-hub/releases) 下载 macOS 版本的 `google-ai-hub-macos.dmg`。打开磁盘映像，将「Google AI Hub」拖到「应用程序」，再从「应用程序」打开。
+
 ## 源码本地构建（macOS 13+，仅需系统自带 Command Line Tools）
 
 ```bash

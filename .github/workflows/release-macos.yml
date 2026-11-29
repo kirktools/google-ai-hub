@@ -32,12 +32,15 @@ jobs:
           VERSION="${TAG#macos-v}"
           SHA256="$(shasum -a 256 desktop/macos/build/google-ai-hub-macos.zip | awk '{print $1}')"
           gh release create "$TAG" \
+            desktop/macos/build/google-ai-hub-macos.dmg \
             desktop/macos/build/google-ai-hub-macos.zip \
             desktop/macos/build/SHA256SUMS.txt \
             --title "Google AI Hub macOS v${VERSION}" \
             --latest=false \
-            --notes "Google AI Hub 菜单栏应用。使用 ad-hoc 签名，首次打开或更新后，macOS 可能要求确认。"
-          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "google-ai-hub-macos.zip"
+            --notes "手动安装时，打开 google-ai-hub-macos.dmg 并将 App 拖到「应用程序」。ZIP 用于应用内更新。使用 ad-hoc 签名，首次打开或更新后，macOS 可能要求确认。"
+          assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          grep -qx "google-ai-hub-macos.dmg" <<< "$assets"
+          grep -qx "google-ai-hub-macos.zip" <<< "$assets"
           echo "macos_version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "macos_tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "macos_sha256=${SHA256}" >> "$GITHUB_OUTPUT"
