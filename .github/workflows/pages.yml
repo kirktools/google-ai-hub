@@ -33,6 +33,10 @@ on:
         required: false
         default: master
         type: string
+      repair_agy_tag:
+        description: '补录已发布但缺失的 AGY 版本（例如 agy-v0.1.0）'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -100,6 +104,42 @@ jobs:
             --download-url "$MANIFEST_DOWNLOAD_URL" \
             --release-url "$MANIFEST_RELEASE_URL" \
             --sha256 "$MANIFEST_SHA256" \
+            --min-schema 1
+      - name: Restore missing AGY release entry
+        if: github.event_name == 'workflow_dispatch' && inputs.repair_agy_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGY_TAG: ${{ inputs.repair_agy_tag }}
+        run: |
+          if [[ ! "$AGY_TAG" =~ ^agy-v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]]; then
+            echo "::error::无效的 AGY release 标签。"
+            exit 1
+          fi
+
+          # 已有条目时仅允许重新补录同一标签，避免误用历史版本覆盖线上版本。
+          if ! jq -e --arg tag "$AGY_TAG" '.agyPlugin == null or .agyPlugin.tag == $tag' site/versions.json > /dev/null; then
+            echo "::error::线上已有其他 AGY 版本，停止补录。"
+            exit 1
+          fi
+
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$AGY_TAG")"
+          sha256="$(jq -er --arg tag "$AGY_TAG" '
+            select(.tag_name == $tag and .draft == false and .prerelease == false)
+            | .assets[]
+            | select(.name == "google-ai-hub-agy-plugin.zip" and .state == "uploaded")
+            | .digest
+            | strings
+            | select(test("^sha256:[0-9a-f]{64}$"))
+            | ltrimstr("sha256:")
+          ' <<< "$release")"
+          release_root="https://github.com/$GITHUB_REPOSITORY/releases"
+          node scripts/update-versions-manifest.mjs \
+            --component agyPlugin \
+            --version "${AGY_TAG#agy-v}" \
+            --tag "$AGY_TAG" \
+            --download-url "$release_root/download/$AGY_TAG/google-ai-hub-agy-plugin.zip" \
+            --release-url "$release_root/tag/$AGY_TAG" \
+            --sha256 "$sha256" \
             --min-schema 1
       - name: Check whether site contents changed
         id: compare
