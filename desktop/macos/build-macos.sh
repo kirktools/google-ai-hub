@@ -9,7 +9,8 @@ ZIP_OUT="${BUILD_DIR}/google-ai-hub-macos-preview.zip"
 
 mkdir -p /tmp/swift-module-cache
 rm -rf "${APP_BUNDLE}" "${ZIP_OUT}"
-mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${APP_BUNDLE}/Contents/Helpers"
+mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${APP_BUNDLE}/Contents/Helpers" "${APP_BUNDLE}/Contents/Resources"
+cp "${ROOT_DIR}/public/icons/icon-128.png" "${APP_BUNDLE}/Contents/Resources/BrandIcon.png"
 
 echo "==> 1. Building native Swift Native Messaging Host..."
 bash "${ROOT_DIR}/bridge/macos/build-host.sh"

@@ -1,11 +1,11 @@
 import {
   ArrowLeft,
+  ArrowUpCircle,
   CalendarClock,
   Moon,
   RefreshCw,
   Settings,
   ShieldCheck,
-  Sparkles,
   Sun,
 } from 'lucide-react';
 import type { PlanDefinition } from '../../shared/plans';
@@ -21,6 +21,8 @@ interface HeaderProps {
   cooldownRemainingMs: number;
   theme: ThemeMode;
   view: 'dashboard' | 'settings';
+  availableUpdateVersion?: string | null;
+  onOpenUpdateModal?: () => void;
   onToggleView: () => void;
   onCycleTheme: () => void;
   onSyncAll: () => void;
@@ -47,6 +49,8 @@ export function Header({
   cooldownRemainingMs,
   theme,
   view,
+  availableUpdateVersion,
+  onOpenUpdateModal,
   onToggleView,
   onCycleTheme,
   onSyncAll,
@@ -66,21 +70,35 @@ export function Header({
       {/* 顶部标题与操作栏 */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 text-white shadow-sm">
-            <Sparkles className="h-4 w-4" />
-          </div>
+          <img
+            src="icons/icon-128.png"
+            alt="Google AI Hub"
+            className="h-8 w-8 rounded-xl shadow-sm"
+          />
           <div>
             <div className="flex items-center gap-1.5">
               <h1 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-50">
                 Google AI Hub
               </h1>
-              <span
-                title="纯本地运行，零外发请求"
-                className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
-              >
-                <ShieldCheck className="h-2.5 w-2.5" />
-                本地安全
-              </span>
+              {availableUpdateVersion && onOpenUpdateModal ? (
+                <button
+                  type="button"
+                  onClick={onOpenUpdateModal}
+                  title={`发现新版本 v${availableUpdateVersion}，点击查看更新方式`}
+                  className="inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-500/25 active:scale-[0.97] dark:bg-emerald-500/20 dark:text-emerald-300 dark:hover:bg-emerald-500/30"
+                >
+                  <ArrowUpCircle className="h-2.5 w-2.5" />
+                  v{availableUpdateVersion}
+                </button>
+              ) : (
+                <span
+                  title="纯本地运行，零外发请求"
+                  className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                >
+                  <ShieldCheck className="h-2.5 w-2.5" />
+                  本地安全
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               最近刷新尝试：{formatRelativeTime(syncProgress.lastSyncedAt)}

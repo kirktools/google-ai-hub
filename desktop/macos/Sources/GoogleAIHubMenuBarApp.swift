@@ -158,18 +158,27 @@ struct MenuBarContentView: View {
     @ViewBuilder
     private var headerView: some View {
         HStack(alignment: .center, spacing: 8) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 26, height: 26)
-                .background(
-                    LinearGradient(
-                        colors: [Color.blue, Color.indigo, Color.purple],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+            if let iconURL = Bundle.main.url(forResource: "BrandIcon", withExtension: "png"),
+               let nsIcon = NSImage(contentsOf: iconURL) {
+                Image(nsImage: nsIcon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 26, height: 26)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+            } else {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(
+                        LinearGradient(
+                            colors: [Color.blue, Color.indigo, Color.purple],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
                     )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
