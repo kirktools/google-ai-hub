@@ -95,6 +95,18 @@ pnpm release major
 pnpm release current
 ```
 
+`pnpm release` 默认发布 Chrome。macOS App 和 AGY 插件有各自的发布入口：
+
+```bash
+pnpm release macos --dry-run
+pnpm release agy --dry-run
+
+pnpm release macos
+pnpm release agy
+```
+
+桌面端命令在干净的 `master` 上按当前组件版本打包并推送标签。首版分别使用 `macos-v0.1.0` 和 `agy-v0.1.0`，并由 Actions 创建独立的预览 Release。发布时等上一端的 Pages 部署完成再发下一端。macOS 打包需在 macOS 上运行。
+
 ### 4. 日常使用说明
 
 1. **首次使用**：确保你已在当前 Chrome 配置文件中登录了 Google 账号，点击扩展图标打开看板，首次打开会自动触发 **「一键同步」**。

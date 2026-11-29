@@ -1,10 +1,24 @@
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const rootDir = resolve(import.meta.dirname, '..');
 const pkgPath = resolve(rootDir, 'package.json');
 const manifestPath = resolve(rootDir, 'public/manifest.json');
+const desktopComponents = new Map([
+  ['macos', {
+    manifest: 'desktop/macos/Info.plist',
+    build: 'desktop/macos/build-macos.sh',
+    version: () => execFileSync('/usr/libexec/PlistBuddy', [
+      '-c', 'Print CFBundleShortVersionString', 'desktop/macos/Info.plist',
+    ], { cwd: rootDir, encoding: 'utf8' }).trim(),
+  }],
+  ['agy', {
+    manifest: 'agy-plugin/plugin.json',
+    build: 'agy-plugin/package-agy.sh',
+    version: () => JSON.parse(readFileSync(resolve(rootDir, 'agy-plugin/plugin.json'), 'utf8')).version,
+  }],
+]);
 
 function run(cmd, options = {}) {
   return execSync(cmd, { cwd: rootDir, encoding: 'utf8', ...options });
@@ -28,10 +42,51 @@ function bumpVersion(current, mode) {
   );
 }
 
-// 1. 解析参数：支持 --dry-run 以及 patch（默认）/ minor / major / current / x.y.z
+// 桌面端按各自清单发版，避免写入 Chrome 版本或标签。
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const isDryRun = args.includes('--dry-run') || args.includes('-n');
 const modeArg = args.find((a) => !a.startsWith('-')) ?? 'patch';
+
+if (desktopComponents.has(modeArg)) {
+  const component = desktopComponents.get(modeArg);
+  const git = (gitArgs) =>
+    execFileSync('git', gitArgs, { cwd: rootDir, encoding: 'utf8' }).trim();
+  try {
+    if (args.some(arg => arg !== modeArg && arg !== '--dry-run' && arg !== '-n')) {
+      throw new Error(`用法：pnpm release ${modeArg} [--dry-run]；版本号取自 ${component.manifest}`);
+    }
+    const version = component.version();
+    if (typeof version !== 'string' || !/^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/.test(version)) {
+      throw new Error(`组件版本号不合法：${component.manifest}`);
+    }
+    const tag = `${modeArg}-v${version}`;
+    const tagRef = `refs/tags/${tag}`;
+    const branch = git(['branch', '--show-current']);
+    const status = git(['status', '--porcelain']);
+    const localTag = git(['tag', '--list', tag]);
+    const pushArgs = ['push', '--atomic', 'origin', 'HEAD:refs/heads/master', `HEAD:${tagRef}`];
+
+    if (isDryRun) {
+      console.log(`[DRY RUN] ${modeArg} ${version}（${component.manifest}）`);
+      console.log(`当前分支：${branch || 'detached HEAD'}；工作区：${status ? '有未提交改动' : '干净'}`);
+      console.log(`目标标签：${tag}${localTag ? '（本地已存在）' : ''}`);
+      console.log(`bash ${component.build}`);
+      console.log(`git ${pushArgs.join(' ')}`);
+      process.exit(0);
+    }
+    if (branch !== 'master' || status) throw new Error('请在干净的 master 分支上发布。');
+    if (localTag || git(['ls-remote', '--tags', 'origin', tagRef])) {
+      throw new Error(`标签 ${tag} 已存在，请先核对既有发布记录。`);
+    }
+    execFileSync('bash', [component.build], { cwd: rootDir, stdio: 'inherit' });
+    execFileSync('git', pushArgs, { cwd: rootDir, stdio: 'inherit' });
+    console.log(`已推送 ${tag}，查看构建、Release 及 Pages 部署进度：https://github.com/kirktools/google-ai-hub/actions`);
+  } catch (error) {
+    console.error(`发布中断：${error.message}`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 
 const origPkgText = readFileSync(pkgPath, 'utf8');
 const origManifestText = readFileSync(manifestPath, 'utf8');
