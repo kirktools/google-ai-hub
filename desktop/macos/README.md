@@ -22,9 +22,11 @@ open "desktop/macos/build/Google AI Hub.app"
 
 ## 绑定 Chrome 扩展
 
-1. 打开 Chrome 扩展 **Google AI Hub → 设置 → 桌面共享 → 点击「复制扩展 ID」**；
-2. 点击菜单栏图标 → **绑定 Chrome**，粘贴 32 位扩展 ID 并点击 **注册本地桥接**（或运行 `bash bridge/macos/install-macos.sh`）；
-3. 回到 Chrome 扩展设置开启 **桌面共享** 开关（仅在此刻按需申请 `nativeMessaging` 权限）。
+1. 点击菜单栏图标 → **绑定 Chrome → 自动查找**。找到唯一的 Google AI Hub 扩展时会填入 ID，确认后点击 **注册本地桥接**。
+2. 找不到或有多个不同 ID 时，在使用中的 Chrome 扩展打开 **设置 → 桌面共享 → 复制扩展 ID**，粘贴到 App 后注册。也可以从源码运行 `bash bridge/macos/install-macos.sh` 手动配置。
+3. 回到 Chrome 扩展设置开启 **桌面共享** 开关。Chrome 此时才会请求 `nativeMessaging` 权限。
+
+自动查找只在点击时运行，会读取本机 Google Chrome 标准配置文件的扩展注册记录，并检查解压版扩展的公开清单。它不会写入浏览器配置或读取网页数据。
 
 ## 跨平台快照路径约定（`schemaVersion: 1`）
 

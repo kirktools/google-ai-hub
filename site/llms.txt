@@ -1,0 +1,39 @@
+# Google AI Hub
+
+> 开源 Chrome Manifest V3 扩展，在本机汇总 Google AI 订阅权益、剩余额度和重置时间。macOS 菜单栏 App 与 Antigravity（AGY）插件是可选的只读看板。
+
+Chrome 扩展是唯一采集端。它复用当前 Chrome 配置文件的 Google 登录态，覆盖 Google One、AI Studio / Cloud 赠金、Flow、Colab、Gemini、NotebookLM 和 Antigravity。支持识别当前套餐、手动同步、低频自动同步、卡片排序和手动校准。
+
+Chrome 扩展可以独立使用。启用「桌面共享」并注册本地桥接后，两种桌面看板共享同一份本地快照。快照仅包含展示所需的字段，不包含邮箱、账号标签、备注、Cookie、Token 或 API Key。桌面看板从快照显示用量，刷新数据由 Chrome 扩展完成。项目采用 MIT 协议，与 Google LLC 无关。
+
+### 能查看什么
+
+- Google One 云盘空间和 AI Credits、AI Studio / Cloud 赠金余额、Flow 月度与每日点数、Colab 计算单元。
+- Gemini、NotebookLM 和 Antigravity 的可用额度与重置时间。Antigravity 的 Gemini 与 Claude / GPT 模型分组展示。具体窗口和可见数据取决于对应服务与套餐。
+- 部分额度带用量节奏标记。「预留」表示剩余高于按时间均匀使用的参考线，「透支」表示剩余低于参考线。这些标签描述使用节奏，账单和计费仍由 Google 决定。
+
+### 三种界面怎么选
+
+- **只在浏览器看**：安装 Chrome 扩展即可。Chrome 扩展负责读取当前登录配置下的 Google 页面，支持一键同步、定时同步、手动校准和本地备份。
+- **在 Mac 上随时看**：macOS 菜单栏 App 显示用量摘要，点击后展开完整看板。DMG 用于手动安装，ZIP 用于应用内更新。
+- **在 Antigravity 里看**：AGY 插件支持左侧 Plugins 菜单的全页看板，以及对话右上角「侧面板 → ＋ → Plugins → Google AI Hub」的右侧看板。两种视图都读同一份快照。
+
+### 常见问题
+
+- **为什么桌面看板是空的？** 先确认 Chrome 已同步且「桌面共享」显示已连接。首次使用需要注册本地桥接。支持自动查找的 macOS App 可以识别解压版 Chrome 扩展。找不到或发现多个候选时，用 Chrome 扩展设置中的「复制扩展 ID」手动绑定。AGY 复用这次桥接。
+- **为什么桌面看板还是旧额度？** 查看快照更新时间。在 Chrome 扩展刷新用量，再回桌面看板读快照。
+- **在哪里查版本？** 用 `versions.json` 查询各端当前已发布版本。GitHub 仓库的通用 Latest 下载入口用于 Chrome，macOS App 和 AGY 有各自的 Release。
+
+## 项目介绍
+
+- [官网](https://kirktools.github.io/google-ai-hub/)：功能、三端界面示例和安全边界。
+- [仓库 README（Markdown）](https://raw.githubusercontent.com/kirktools/google-ai-hub/master/README.md)：完整功能、权限、源码位置和开发命令。
+- [源代码仓库](https://github.com/kirktools/google-ai-hub)：审计代码和反馈问题。
+
+## 安装和下载
+
+- [三端安装指南](install.md)：按用户选择安装 Chrome、macOS 或 AGY，包含权限确认、首次绑定和验收步骤。
+- [发布版本清单](versions.json)：各端独立的最新已发布版本与对应附件。
+- [Chrome 扩展 ZIP](https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip)：解压后在 Chrome 扩展管理页加载。
+- [macOS App 说明](https://raw.githubusercontent.com/kirktools/google-ai-hub/master/desktop/macos/README.md)：菜单栏 App、桥接和应用内更新。
+- [AGY 插件说明](https://raw.githubusercontent.com/kirktools/google-ai-hub/master/agy-plugin/README.md)：Antigravity App 的全页和侧边栏看板。

@@ -12,6 +12,7 @@
   <meta property="og:description" content="自动复用 Chrome 登录态，一键静默汇总 Google One、Cloud 赠金、Flow、Colab、Gemini、NotebookLM 与 Antigravity 7 大平台真实余量，全程本地运行。">
   <meta property="og:url" content="https://kirktools.github.io/google-ai-hub/">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="describedby" href="llms.txt">
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
@@ -23,9 +24,11 @@
       </a>
       <nav class="nav" aria-label="主导航">
         <a href="#features">核心功能</a>
+        <a href="#desktop">桌面看板</a>
         <a href="#privacy">安全与权限</a>
         <a href="#install">安装指南</a>
         <a href="https://github.com/kirktools/google-ai-hub">GitHub</a>
+        <a class="nav-llm" href="llms.txt">LLM</a>
       </nav>
     </div>
   </header>
@@ -43,8 +46,8 @@
             <a class="btn btn-primary" href="https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip">
               下载 Chrome 扩展（ZIP）
             </a>
-            <a class="btn btn-secondary" href="https://github.com/kirktools/google-ai-hub">
-              查看开源源码
+            <a class="btn btn-secondary" href="#install">
+              安装指南
             </a>
           </div>
           <p class="meta">
@@ -53,65 +56,230 @@
 
           <div class="ai-prompt-box">
             <div class="ai-prompt-head">
-              <span>发给 AI 助手一键安装（Antigravity / Claude Code / Cursor / Codex）</span>
+              <span>请 AI 助手协助安装</span>
               <button
+                id="copy-ai-install"
                 type="button"
                 class="copy-btn"
-                onclick="navigator.clipboard.writeText(document.getElementById('ai-install-prompt').textContent.trim()).then(() => { this.textContent = '已复制 ✓'; setTimeout(() => { this.textContent = '复制指令'; }, 2000); })"
               >
                 复制指令
               </button>
             </div>
-            <pre id="ai-install-prompt" class="ai-prompt-code">请帮我下载 https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip 并解压到本地固定目录，再帮我打开 Chrome 的 chrome://extensions/ 并完成加载（若受浏览器安全限制无法自动点击，请打开解压目录并指引我最后一步）。</pre>
+            <pre id="ai-install-prompt" class="ai-prompt-code">请按 https://kirktools.github.io/google-ai-hub/install.md 帮我安装 Google AI Hub。默认只装 Chrome 扩展；如果我明确需要 macOS App 或 AGY 插件，再帮我配置桌面共享。若无法读取指南，请下载 https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip，解压到固定目录，并指引我在 chrome://extensions/ 加载含 manifest.json 的文件夹。需要我亲自操作时，请告诉我在哪个界面点什么。</pre>
+            <a class="text-link ai-guide-link" href="install.md">查看 AI 安装指南</a>
+          </div>
+          <div class="hero-companions">
+            <span>也可在桌面查看</span>
+            <a href="#desktop-macos">macOS 菜单栏 <span aria-hidden="true">↘</span></a>
+            <a href="#desktop-agy">Antigravity 插件 <span aria-hidden="true">↘</span></a>
           </div>
         </div>
 
-        <div class="demo-panel" aria-label="Google AI Hub 看板示例">
-          <div class="demo-header">
-            <div class="demo-top">
-              <span class="demo-brand">
-                <img src="assets/icon.svg" alt="" width="20" height="20">
-                Google AI Hub
-              </span>
-              <span class="demo-safe">本地安全 · 零上传</span>
+        <figure class="chrome-preview">
+          <div class="demo-panel">
+            <div class="demo-header">
+              <div class="demo-top">
+                <div class="demo-identity">
+                  <img src="assets/icon.svg" alt="" width="36" height="36">
+                  <div>
+                    <div class="demo-brand">Google AI Hub <span class="demo-safe">本地安全</span></div>
+                    <div class="demo-muted">最近刷新尝试：刚刚</div>
+                  </div>
+                </div>
+                <span class="demo-header-icons" aria-hidden="true">☼　⚙</span>
+              </div>
+              <div class="demo-plan-row">
+                <div><span class="demo-plan">Google AI Pro</span> <span class="demo-muted">自动识别</span></div>
+                <span class="demo-sync-btn">↻ 一键同步</span>
+              </div>
             </div>
-            <div class="demo-plan-row">
-              <span class="demo-plan">Google AI Pro · 自动识别</span>
-              <span class="demo-sync-btn">一键同步</span>
+            <div class="demo-body chrome-demo-scroll" role="region" tabindex="0" aria-label="Chrome 用量示例，可滚动查看更多平台">
+              <div class="demo-card">
+                <div class="demo-card-head">
+                  <span class="demo-card-title"><span class="demo-platform-icon" aria-hidden="true">›_</span> Google Antigravity</span>
+                  <span class="demo-tag">已同步</span>
+                </div>
+                <div class="demo-group">
+                  <strong>Gemini 模型</strong>
+                  <div class="demo-quota"><span>5 小时窗口剩余</span><span class="demo-quota-values"><em>8.0% 预留</em><b>剩 68% · 已用 32%</b></span></div>
+                  <div class="demo-bar" aria-hidden="true" style="--pace: 60%"><span style="--fill: 68%"></span></div>
+                  <div class="demo-quota"><span>每周限额剩余</span><span class="demo-quota-values"><em class="demo-overdraft">16.0% 透支</em><b>剩 34% · 已用 66%</b></span></div>
+                  <div class="demo-bar demo-bar-overdraft" aria-hidden="true" style="--pace: 50%"><span style="--fill: 34%"></span></div>
+                  <p class="demo-reset">5h 重置：3 小时后 · 每周重置：3 天 12 小时后</p>
+                </div>
+                <div class="demo-group">
+                  <strong>Claude / GPT 模型</strong>
+                  <div class="demo-quota"><span>5 小时窗口剩余</span><b>100%</b></div>
+                  <div class="demo-bar" aria-hidden="true"><span style="--fill: 100%"></span></div>
+                  <div class="demo-quota"><span>每周限额剩余</span><b>92%</b></div>
+                  <div class="demo-bar" aria-hidden="true"><span style="--fill: 92%"></span></div>
+                </div>
+                <div class="demo-card-foot"><span>上次更新：刚刚</span><span>校准 · 刷新 · 直达</span></div>
+              </div>
+              <div class="demo-card">
+                <div class="demo-card-head">
+                  <span class="demo-card-title"><span class="demo-platform-icon" aria-hidden="true">✦</span> Gemini 网页版</span>
+                  <span class="demo-tag">已同步</span>
+                </div>
+                <div class="demo-quota"><span>5 小时窗口剩余</span><span class="demo-quota-values"><em>22.7% 预留</em><b>剩 60% · 已用 40%</b></span></div>
+                <div class="demo-bar" aria-hidden="true" style="--pace: 37.3%"><span style="--fill: 60%"></span></div>
+                <div class="demo-quota"><span>每周限额剩余</span><span class="demo-quota-values"><em>53.8% 预留</em><b>剩 96% · 已用 4%</b></span></div>
+                <div class="demo-bar" aria-hidden="true" style="--pace: 42.2%"><span style="--fill: 96%"></span></div>
+              </div>
+              <div class="demo-card">
+                <div class="demo-card-head">
+                  <span class="demo-card-title"><span class="demo-platform-icon" aria-hidden="true">☁</span> Google One 云盘 &amp; AI Credits</span>
+                  <span class="demo-tag">已同步</span>
+                </div>
+                <div class="demo-quota"><span>云盘空间剩余</span><span class="demo-quota-values"><b>4.6 TB / 5 TB</b></span></div>
+                <div class="demo-bar" aria-hidden="true"><span style="--fill: 92%"></span></div>
+                <div class="demo-quota"><span>AI Credits 剩余</span><span class="demo-quota-values"><b>820 / 1,000 点</b></span></div>
+                <div class="demo-bar" aria-hidden="true"><span style="--fill: 82%"></span></div>
+              </div>
+              <div class="demo-card">
+                <div class="demo-card-head">
+                  <span class="demo-card-title"><span class="demo-platform-icon" aria-hidden="true">$</span> Google AI Studio / Cloud 赠金</span>
+                  <span class="demo-tag">已同步</span>
+                </div>
+                <div class="demo-quota"><span>赠金余额剩余</span><span class="demo-quota-values"><b>$208.00 / $300.00</b></span></div>
+                <div class="demo-bar" aria-hidden="true"><span style="--fill: 69%"></span></div>
+              </div>
+              <div class="demo-card">
+                <div class="demo-card-head">
+                  <span class="demo-card-title"><span class="demo-platform-icon" aria-hidden="true">▷</span> Google Flow</span>
+                  <span class="demo-tag">已同步</span>
+                </div>
+                <div class="demo-quota"><span>月度点数剩余</span><span class="demo-quota-values"><b>730 / 1,000 点</b></span></div>
+                <div class="demo-bar" aria-hidden="true"><span style="--fill: 73%"></span></div>
+                <div class="demo-quota"><span>今日赠送剩余</span><span class="demo-quota-values"><b>50 / 50 点</b></span></div>
+                <div class="demo-bar" aria-hidden="true"><span style="--fill: 100%"></span></div>
+              </div>
+              <div class="demo-card">
+                <div class="demo-card-head">
+                  <span class="demo-card-title"><span class="demo-platform-icon" aria-hidden="true">∞</span> Google Colab</span>
+                  <span class="demo-tag">已同步</span>
+                </div>
+                <div class="demo-quota"><span>计算单元剩余</span><span class="demo-quota-values"><b>142 / 200 CU</b></span></div>
+                <div class="demo-bar" aria-hidden="true"><span style="--fill: 71%"></span></div>
+              </div>
+              <div class="demo-card">
+                <div class="demo-card-head">
+                  <span class="demo-card-title"><span class="demo-platform-icon" aria-hidden="true">≡</span> NotebookLM</span>
+                  <span class="demo-tag">已同步</span>
+                </div>
+                <div class="demo-quota"><span>当前窗口剩余</span><span class="demo-quota-values"><b>剩 84% · 已用 16%</b></span></div>
+                <div class="demo-bar" aria-hidden="true"><span style="--fill: 84%"></span></div>
+                <div class="demo-quota"><span>每周限额剩余</span><span class="demo-quota-values"><b>剩 92% · 已用 8%</b></span></div>
+                <div class="demo-bar" aria-hidden="true"><span style="--fill: 92%"></span></div>
+              </div>
             </div>
           </div>
-          <div class="demo-body">
-            <div class="demo-card">
-              <div class="demo-card-head">
-                <span>Google One 云盘 · Cloud 赠金</span>
-                <span class="demo-tag">已同步</span>
+          <figcaption>Chrome 扩展看板 · 示例数据 <span>↓ 滚动查看全部平台</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="desktop" class="section">
+      <div class="container">
+        <h2>可选桌面看板</h2>
+        <p class="section-desc">在菜单栏或 Antigravity 里查看同一份用量。两种看板都依赖 Chrome 扩展的「桌面共享」，下方为示例数据。</p>
+        <div class="card-grid companion-grid">
+          <article id="desktop-macos" class="card">
+            <h3>macOS 菜单栏 App</h3>
+            <p>在菜单栏看额度摘要，点击展开完整看板。下载 DMG 后把 App 拖到「应用程序」，首次使用可在 App 内绑定 Chrome。</p>
+            <figure class="companion-preview mac-preview">
+              <div class="mac-menu-preview">
+                <span aria-hidden="true">✦</span>
+                <span class="mac-menu-bars"><span><i style="--fill: 68%"></i></span><span><i style="--fill: 34%"></i></span></span>
+                <span class="mac-menu-values">68%<br>34%</span>
               </div>
-              <p>云盘已用 0.02 GB / 5 TB · Cloud 赠金剩余 $310.00</p>
-              <div class="demo-bar"><span style="width: 4%"></span></div>
-            </div>
-            <div class="demo-card">
-              <div class="demo-card-head">
-                <span>Google Flow · Google Colab</span>
-                <span class="demo-tag">已同步</span>
+              <div class="mac-popover">
+                <div class="companion-widget-title">
+                  <img src="assets/icon.svg" alt="" width="24" height="24">
+                  <strong>Google AI Hub</strong><span class="demo-plan">Google AI Pro</span>
+                </div>
+                <p>快照更新：刚刚</p>
+                <div class="demo-card">
+                  <div class="demo-card-head"><span>Google Antigravity</span><span class="demo-tag">已同步</span></div>
+                  <div class="demo-group">
+                    <strong>Gemini 模型</strong>
+                    <div class="demo-quota"><span>5 小时窗口</span><span class="demo-quota-values"><em>8.0% 预留</em><b>剩 68%</b></span></div>
+                    <div class="demo-bar" aria-hidden="true" style="--pace: 60%"><span style="--fill: 68%"></span></div>
+                    <div class="demo-quota"><span>每周限额</span><span class="demo-quota-values"><em class="demo-overdraft">16.0% 透支</em><b>剩 34%</b></span></div>
+                    <div class="demo-bar demo-bar-overdraft" aria-hidden="true" style="--pace: 50%"><span style="--fill: 34%"></span></div>
+                  </div>
+                </div>
+                <div class="demo-card">
+                  <div class="demo-card-head"><span>Google Gemini Apps</span><span class="demo-tag">已同步</span></div>
+                  <div class="demo-quota"><span>5 小时窗口</span><b>剩 60%</b></div>
+                  <div class="demo-bar" aria-hidden="true"><span style="--fill: 60%"></span></div>
+                </div>
+                <div class="mac-demo-footer">绑定 Chrome · 快照目录 · 检查更新</div>
               </div>
-              <p>Flow 可用 1,050 点（含今日 50 点）· Colab 可用 200 计算单元</p>
+              <figcaption>菜单栏摘要与展开面板</figcaption>
+            </figure>
+            <div class="card-links">
+              <a id="macos-release" class="text-link" href="https://github.com/kirktools/google-ai-hub/releases">macOS 版本下载</a>
+              <a class="text-link" href="https://github.com/kirktools/google-ai-hub/blob/master/desktop/macos/README.md">安装说明</a>
             </div>
-            <div class="demo-card">
-              <div class="demo-card-head">
-                <span>Gemini · NotebookLM</span>
-                <span class="demo-tag">已同步</span>
+          </article>
+          <article id="desktop-agy" class="card">
+            <h3>Antigravity（AGY）插件</h3>
+            <p>在 Antigravity 的全页或会话侧边栏查看额度。把解压后的插件目录导入 Antigravity，有本地快照即可打开看板。</p>
+            <figure class="companion-preview agy-preview" aria-label="Antigravity 看板轮播示例">
+              <div class="agy-demo-window" data-view="full">
+                <div class="agy-demo-context">
+                  <strong class="agy-context-full">Plugins</strong>
+                  <div class="agy-context-full agy-plugin-selected">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a2 2 0 1 0-4 0v2H5a2 2 0 0 0-2 2v3h2a2 2 0 1 1 0 4H3v4a2 2 0 0 0 2 2h4v-2a2 2 0 1 1 4 0v2h4a2 2 0 0 0 2-2v-4h2a2 2 0 1 0 0-4h-2V7a2 2 0 0 0-2-2h-5V3Z"/></svg>
+                    <span>Google AI Hub</span>
+                  </div>
+                  <div class="agy-context-side">
+                    <div class="agy-demo-toolbar"><strong>会话</strong><span aria-hidden="true">◫</span></div>
+                    <div class="agy-demo-message">查看当前 Google AI 用量</div>
+                    <div class="agy-demo-reply">可以在右侧查看各平台余量。</div>
+                    <div class="agy-demo-composer">发送消息…</div>
+                  </div>
+                </div>
+                <div class="agy-pane-preview">
+                  <div class="agy-context-side agy-pane-tab"><span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a2 2 0 1 0-4 0v2H5a2 2 0 0 0-2 2v3h2a2 2 0 1 1 0 4H3v4a2 2 0 0 0 2 2h4v-2a2 2 0 1 1 4 0v2h4a2 2 0 0 0 2-2v-4h2a2 2 0 1 0 0-4h-2V7a2 2 0 0 0-2-2h-5V3Z"/></svg> Google AI Hub</span><span aria-hidden="true">＋</span></div>
+                  <div class="companion-widget-title">
+                    <img src="assets/icon.svg" alt="" width="24" height="24">
+                    <strong>Google AI Hub</strong><span class="demo-plan">Google AI Pro</span>
+                  </div>
+                  <p>快照更新：刚刚（只读）</p>
+                  <div class="demo-card">
+                    <div class="demo-card-head"><span>Google Antigravity</span><span class="demo-tag">已同步</span></div>
+                    <div class="demo-group">
+                      <strong>Gemini 模型</strong>
+                      <div class="demo-quota"><span>5 小时窗口</span><span class="demo-quota-values"><em>8.0% 预留</em><b>剩 68%</b></span></div>
+                      <div class="demo-bar" aria-hidden="true" style="--pace: 60%"><span style="--fill: 68%"></span></div>
+                      <div class="demo-quota"><span>每周限额</span><span class="demo-quota-values"><em class="demo-overdraft">16.0% 透支</em><b>剩 34%</b></span></div>
+                      <div class="demo-bar demo-bar-overdraft" aria-hidden="true" style="--pace: 50%"><span style="--fill: 34%"></span></div>
+                    </div>
+                  </div>
+                  <div class="demo-card">
+                    <div class="demo-card-head"><span>Google Gemini Apps</span><span class="demo-tag">已同步</span></div>
+                    <div class="demo-quota"><span>5 小时窗口</span><b>剩 60%</b></div>
+                    <div class="demo-bar" aria-hidden="true"><span style="--fill: 60%"></span></div>
+                  </div>
+                </div>
               </div>
-              <p>Gemini 当前 0% / 本周 1% · NotebookLM 当前 0% / 本周 0%</p>
+              <figcaption class="agy-carousel-controls">
+                <span class="agy-slide-label">全页看板</span>
+                <span class="agy-carousel-buttons" hidden>
+                  <button class="agy-slide-select" type="button" data-agy-slide="full" aria-label="全页看板" aria-current="true"><span></span></button>
+                  <button class="agy-slide-select" type="button" data-agy-slide="side" aria-label="右侧面板"><span></span></button>
+                  <button class="agy-rotate" type="button" data-agy-rotate aria-label="暂停轮播">Ⅱ</button>
+                </span>
+              </figcaption>
+            </figure>
+            <p class="agy-open-hint">在对话中点击右上角「侧面板」，再选 <strong>＋ → Plugins → Google AI Hub</strong>。</p>
+            <div class="card-links">
+              <a id="agy-release" class="text-link" href="https://github.com/kirktools/google-ai-hub/releases">AGY 版本下载</a>
+              <a class="text-link" href="https://github.com/kirktools/google-ai-hub/blob/master/agy-plugin/README.md">安装说明</a>
             </div>
-            <div class="demo-card">
-              <div class="demo-card-head">
-                <span>Google Antigravity</span>
-                <span class="demo-tag">已同步</span>
-              </div>
-              <p>Gemini 5h 剩 68% · 每周剩 66% · Claude/GPT 剩 100%</p>
-              <div class="demo-bar"><span style="width: 32%"></span></div>
-            </div>
-          </div>
+          </article>
         </div>
       </div>
     </section>
@@ -174,6 +342,11 @@
               <td>仅限 Google One、Cloud 结算、Builders Hub、AI Studio、Flow/Labs、Colab、Gemini、NotebookLM、Antigravity 可见文本提取</td>
               <td>不申请 <code>&lt;all_urls&gt;</code>、<code>cookies</code> 或密码权限</td>
             </tr>
+            <tr>
+              <td><code>nativeMessaging</code>（可选）</td>
+              <td>开启桌面共享时，将套餐与用量写入本机快照</td>
+              <td>默认关闭。快照仅供桌面看板读取，不含账号标签、邮箱、备注或凭据</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -182,7 +355,7 @@
     <section id="install" class="section">
       <div class="container">
         <h2>快速安装与加载</h2>
-        <p class="section-desc">优先使用顶部「AI 助手一键安装」或直接下载预构建 ZIP（无需 Node.js 环境）。</p>
+        <p class="section-desc">Chrome 扩展负责采集和同步，装好就能独立使用。预构建 ZIP 无需 Node.js。</p>
         <div class="steps">
           <div class="card">
             <span class="step-num">1</span>
@@ -192,7 +365,7 @@
           <div class="card">
             <span class="step-num">2</span>
             <h3>加载到 Chrome</h3>
-            <p>打开 <code>chrome://extensions/</code>，启用右上角「开发者模式」，点击「加载已解压的扩展程序」，选中刚刚解压出来的文件夹。</p>
+            <p>打开 <code>chrome://extensions/</code>，启用右上角「开发者模式」，点击「加载已解压的扩展程序」，选择直接包含 <code>manifest.json</code> 的文件夹。</p>
           </div>
           <div class="card">
             <span class="step-num">3</span>
@@ -210,5 +383,122 @@
       <p>独立开源工具，与 Google LLC 无关。</p>
     </div>
   </footer>
+  <script>
+    const copyButton = document.getElementById('copy-ai-install');
+    let resetCopyLabel;
+    copyButton.addEventListener('click', async () => {
+      const prompt = document.getElementById('ai-install-prompt');
+      try {
+        await navigator.clipboard.writeText(prompt.textContent.trim());
+        copyButton.textContent = '已复制';
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(prompt);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        copyButton.textContent = '请手动复制';
+      }
+      clearTimeout(resetCopyLabel);
+      resetCopyLabel = setTimeout(() => { copyButton.textContent = '复制指令'; }, 2500);
+    });
+
+    const agyCarousel = document.querySelector('.agy-preview');
+    const agyWindow = agyCarousel.querySelector('.agy-demo-window');
+    const agyLabel = agyCarousel.querySelector('.agy-slide-label');
+    const agyRotate = agyCarousel.querySelector('[data-agy-rotate]');
+    const agySlides = [...agyCarousel.querySelectorAll('[data-agy-slide]')];
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let agyPlaying = !reducedMotion.matches;
+    let agyVisible = false;
+    let agyHovered = false;
+    let agyKeyboardFocus = false;
+    let agyIndex = 0;
+    let agyProgress;
+
+    function syncAgyPlayback() {
+      const running = agyPlaying && agyVisible && !document.hidden && !agyHovered && !agyKeyboardFocus;
+      if (running) agyProgress.play();
+      else agyProgress.pause();
+      agyRotate.textContent = agyPlaying ? 'Ⅱ' : '▶';
+      agyRotate.setAttribute('aria-label', agyPlaying ? '暂停轮播' : '播放轮播');
+      agyLabel.setAttribute('aria-live', running ? 'off' : 'polite');
+    }
+
+    function showAgySlide(index) {
+      agyProgress?.cancel();
+      agyIndex = index;
+      const selected = agySlides[index];
+      agyWindow.dataset.view = selected.dataset.agySlide;
+      agyLabel.textContent = selected.getAttribute('aria-label');
+      for (const slide of agySlides) {
+        if (slide === selected) slide.setAttribute('aria-current', 'true');
+        else slide.removeAttribute('aria-current');
+      }
+      if (!reducedMotion.matches) {
+        agyWindow.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 210, easing: 'ease-out' });
+      }
+      agyProgress = selected.firstElementChild.animate(
+        [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
+        { duration: index === 0 ? 3200 : 4600, fill: 'both' }
+      );
+      agyProgress.onfinish = () => showAgySlide((agyIndex + 1) % agySlides.length);
+      syncAgyPlayback();
+    }
+
+    agyCarousel.querySelector('.agy-carousel-buttons').hidden = false;
+    showAgySlide(0);
+    for (const [index, button] of agySlides.entries()) {
+      button.addEventListener('click', () => showAgySlide(index));
+    }
+    agyRotate.addEventListener('click', () => {
+      agyPlaying = !agyPlaying;
+      syncAgyPlayback();
+    });
+    agyCarousel.addEventListener('pointerenter', event => {
+      if (event.pointerType !== 'mouse') return;
+      agyHovered = true;
+      syncAgyPlayback();
+    });
+    agyCarousel.addEventListener('pointerleave', event => {
+      if (event.pointerType !== 'mouse') return;
+      agyHovered = false;
+      syncAgyPlayback();
+    });
+    agyCarousel.addEventListener('focusin', event => {
+      agyKeyboardFocus = event.target.matches(':focus-visible');
+      syncAgyPlayback();
+    });
+    agyCarousel.addEventListener('focusout', event => {
+      if (agyCarousel.contains(event.relatedTarget)) return;
+      agyKeyboardFocus = false;
+      syncAgyPlayback();
+    });
+    reducedMotion.addEventListener('change', event => {
+      if (event.matches) agyPlaying = false;
+      syncAgyPlayback();
+    });
+    document.addEventListener('visibilitychange', syncAgyPlayback);
+    new IntersectionObserver(([entry]) => {
+      agyVisible = entry.intersectionRatio >= 0.35;
+      syncAgyPlayback();
+    }, { threshold: 0.35 }).observe(agyWindow);
+
+    fetch('./versions.json')
+      .then(response => response.ok ? response.json() : null)
+      .then(versions => {
+        if (versions?.manifestVersion !== 1) return;
+        const releases = 'https://github.com/kirktools/google-ai-hub/releases/tag/';
+        const macosTag = versions.macos?.tag;
+        const agyTag = versions.agyPlugin?.tag;
+        if (/^macos-v\d+\.\d+\.\d+$/.test(macosTag)) {
+          document.getElementById('macos-release').href = releases + macosTag;
+        }
+        if (/^agy-v\d+\.\d+\.\d+$/.test(agyTag)) {
+          document.getElementById('agy-release').href = releases + agyTag;
+        }
+      })
+      .catch(() => { /* 保留 Release 列表链接 */ });
+  </script>
 </body>
 </html>

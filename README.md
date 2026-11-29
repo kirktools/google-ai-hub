@@ -8,7 +8,7 @@
 
 纯本地运行 · 零账号密码输入 · 零第三方数据上传 · 自动识别套餐 · 一键静默同步
 
-[官方网站](https://kirktools.github.io/google-ai-hub/) · [快速安装](#三快速安装与-chrome-加载指南) · [安全与隐私承诺](#四安全与隐私承诺为什么可以放心使用) · [项目架构](#六目录结构与二次开发)
+[官方网站](https://kirktools.github.io/google-ai-hub/) · [快速安装](#三快速安装与-chrome-加载指南) · [安全与隐私承诺](#四安全与隐私承诺为什么可以放心使用) · [项目架构](#六目录结构与二次开发) · [AI 项目索引](site/llms.txt)
 
 </div>
 
@@ -50,21 +50,33 @@
 
 ## 三、快速安装与 Chrome 加载指南
 
-### 方式 A：直接发给 AI 助手一键安装（最省心，无需 Node 环境）
+### 安装 Chrome 扩展
 
-如果你正在使用 **Antigravity / Claude Code / Cursor / Codex** 等 AI 助手，直接把下面这句话发给它即可自动下载预构建包并解压：
+1. 下载 [google-ai-hub-chrome.zip](https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip)，解压到长期保留的本地目录。
+2. 打开 `chrome://extensions/`，开启右上角「开发者模式」。
+3. 点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的文件夹。
+4. 在已登录 Google 的 Chrome 配置文件里打开扩展，确认能看到同步结果。
+
+### 请 AI 助手协助安装
+
+把下面这段发给 AI。能访问本机的助手可以先准备文件，具备桌面控制能力时也可以协助操作 Chrome。Chrome 或系统的确认弹窗由你处理。
 
 ```text
-请帮我下载 https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip 并解压到本地固定目录，再帮我打开 Chrome 的 chrome://extensions/ 并完成加载（若受浏览器安全限制无法自动点击，请打开解压目录并指引我最后一步）。
+请按 https://kirktools.github.io/google-ai-hub/install.md 帮我安装 Google AI Hub。默认只装 Chrome 扩展；如果我明确需要 macOS App 或 AGY 插件，再帮我配置桌面共享。若无法读取指南，请下载 https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip，解压到固定目录，并指引我在 chrome://extensions/ 加载含 manifest.json 的文件夹。需要我亲自操作时，请告诉我在哪个界面点什么。
 ```
 
-### 方式 B：直接下载预构建压缩包（无需 Node 环境）
+### 可选桌面看板
 
-1. 前往 [GitHub Releases](https://github.com/kirktools/google-ai-hub/releases/latest) 下载 `google-ai-hub-chrome.zip` 并解压；
-2. 打开 Chrome 地址栏输入 `chrome://extensions/` 并开启右上角 **「开发者模式」**；
-3. 点击 **「加载已解压的扩展程序」**，选择解压后的文件夹即可。
+Chrome 扩展负责采集和同步。下面两种看板都读取它生成的同一份本地快照，可按需安装。
 
-### 方式 C：从源码手动构建（开发者）
+| 看板 | 适用场景 | 下载与安装 |
+| :--- | :--- | :--- |
+| **macOS 菜单栏 App** | 随时看额度摘要，点击菜单栏图标查看完整看板 | [下载 DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS 安装说明](desktop/macos/README.md) |
+| **Antigravity（AGY）插件** | 在 Antigravity 的全页或会话侧边栏查看用量 | [下载 AGY 插件](https://kirktools.github.io/google-ai-hub/#desktop-agy) · [AGY 安装说明](agy-plugin/README.md) |
+
+在 macOS 用菜单栏 App 的「绑定 Chrome」注册一次本地桥接，再回 Chrome 扩展的「设置 → 桌面共享」开启共享并同步。已有快照时，AGY 可直接读取，无需另绑一次。用量刷新由 Chrome 扩展负责。
+
+### 从源码构建（开发者）
 
 - 环境要求：Node.js `>= 20`、pnpm `>= 9`
 
@@ -125,7 +137,8 @@ pnpm release macos current
 - **零第三方数据上传**：扩展中没有任何第三方埋点、分析或上传代码；同步时仅在你的本机浏览器中访问下方白名单内的 Google 官方页面，提取的用量数据完全保存在本地。
 - **零凭据接触**：不需要输入 Google 账号密码、不要求填写 API Key、**不申请 `cookies` 权限**。仅在你本地浏览器中读取对应 Google 网页已经渲染出的可见文本。
 - **透明的默认同步行为**：首次打开自动同步一次，默认开启每 1 小时的低频定时刷新（可在设置中随时关闭或调为 2~12 小时）；复用已打开标签页时仅按白名单域名匹配，不枚举其他无关标签页。
-- **纯本地存储**：所有缓存与设置仅保存在浏览器内置的 `chrome.storage.local` 中（导出 JSON 备份会自动剔除账号标签，但会保留你手动填写的个人备注），卸载扩展或点击「一键清空缓存」即可彻底删除。
+- **纯本地存储**：扩展的缓存与设置保存在浏览器内置的 `chrome.storage.local` 中（导出 JSON 备份会自动剔除账号标签，但会保留你手动填写的个人备注），卸载扩展或点击「一键清空缓存」即可彻底删除。
+- **可选桌面共享**：默认关闭，开启时才请求 `nativeMessaging`。本地桥接只写入看板所需的字段，不包含邮箱、账号标签、备注或凭据。
 - **严格最小化权限**：
 
 | 权限声明 | 实际用途 | 明确不做的事 |

@@ -137,6 +137,7 @@ struct MenuBarContentView: View {
     @State private var extensionIdInput = ""
     @State private var setupStatusMessage: String?
     @State private var setupIsError = false
+    @State private var isFindingChromeExtension = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -337,14 +338,20 @@ struct MenuBarContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("绑定 Chrome 扩展")
                 .font(.system(size: 13, weight: .semibold))
-            Text("1. 在 Chrome 扩展的「设置 → 桌面共享」点击「复制扩展 ID」。\n2. 将 ID 粘贴到下方，点击「注册本地桥接」。\n3. 回到 Chrome 扩展的设置，开启「桌面共享」。")
+            Text("先自动查找，再点击「注册本地桥接」。回到 Chrome 扩展的设置，开启「桌面共享」。\n也可以从 Chrome 扩展的「设置 → 桌面共享」复制扩展 ID，粘贴到下方。")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineSpacing(3)
 
-            TextField("粘贴 32 位小写 Chrome 扩展 ID", text: $extensionIdInput)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 11, design: .monospaced))
+            HStack {
+                TextField("Chrome 扩展 ID", text: $extensionIdInput)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11, design: .monospaced))
+                Button(isFindingChromeExtension ? "查找中…" : "自动查找") {
+                    Task { await findChromeExtension() }
+                }
+            }
+            .disabled(isFindingChromeExtension)
 
             if let msg = setupStatusMessage {
                 Text(msg)
@@ -364,6 +371,7 @@ struct MenuBarContentView: View {
                     registerNativeHost()
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(isFindingChromeExtension)
             }
 
             Spacer()
@@ -409,6 +417,29 @@ struct MenuBarContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    @MainActor
+    private func findChromeExtension() async {
+        isFindingChromeExtension = true
+        defer { isFindingChromeExtension = false }
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let chromeDirectory = appSupport.appendingPathComponent("Google/Chrome", isDirectory: true)
+        let candidates = await Task.detached(priority: .userInitiated) {
+            ChromeExtensionDiscovery.candidateIDs(in: chromeDirectory)
+        }.value
+
+        setupIsError = false
+        if candidates.count == 1, let id = candidates.first {
+            extensionIdInput = id
+            setupStatusMessage = "找到一个 Google AI Hub 扩展。确认后点击「注册本地桥接」。"
+        } else if candidates.isEmpty {
+            extensionIdInput = ""
+            setupStatusMessage = "未找到可识别的 Google AI Hub 扩展。请从你使用的 Chrome 扩展手动复制 ID。"
+        } else {
+            extensionIdInput = ""
+            setupStatusMessage = "找到多个不同的 Google AI Hub 扩展。请从你使用的那一个手动复制 ID。"
+        }
     }
 
     private func registerNativeHost() {
