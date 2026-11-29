@@ -1,4 +1,5 @@
 import { Sparkles } from 'lucide-react';
+import { computeUsagePace } from '../../../shared/pace';
 import { CardShell } from './CardShell';
 import { UsageBar } from './UsageBar';
 import type { PlatformCardProps } from './types';
@@ -29,11 +30,30 @@ export function GeminiCard(props: PlatformCardProps) {
         <UsageBar
           label={record.source === 'manual' ? '手动记录用量占比' : '当前 5 小时窗口已用'}
           percent={record.metrics.percent}
+          pace={
+            record.source === 'manual'
+              ? null
+              : computeUsagePace(
+                  record.metrics.percent,
+                  record.metrics.resetInfo,
+                  '5h',
+                  record.updatedAt
+                )
+          }
         />
       )}
 
       {typeof record.metrics.secondaryPercent === 'number' && (
-        <UsageBar label="每周限额已用" percent={record.metrics.secondaryPercent} />
+        <UsageBar
+          label="每周限额已用"
+          percent={record.metrics.secondaryPercent}
+          pace={computeUsagePace(
+            record.metrics.secondaryPercent,
+            record.metrics.resetInfo,
+            'weekly',
+            record.updatedAt
+          )}
+        />
       )}
 
       {record.metrics.resetInfo && (

@@ -17,6 +17,7 @@ struct SnapshotPayload: Codable {
     let exportedAt: Double
     let plan: PlanInfo
     let progressBarMode: String
+    let showUsagePace: Bool?
     let cardOrder: [String]
     let platforms: [String: PlatformInfo]
 }
@@ -51,6 +52,8 @@ struct BarEntry: Codable {
     let label: String
     let usedPercent: Int
     let remainingPercent: Int
+    let expectedRemainingPercent: Double?
+    let paceDeltaPercent: Double?
 }
 
 struct ExistingHeader: Decodable {

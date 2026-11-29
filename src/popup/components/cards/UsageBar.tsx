@@ -1,7 +1,9 @@
 import { createContext, useContext } from 'react';
+import type { UsagePaceInfo } from '../../../shared/pace';
 import type { ProgressBarMode } from '../../../shared/types';
 
 export const ProgressBarModeContext = createContext<ProgressBarMode>('remaining');
+export const ShowUsagePaceContext = createContext<boolean>(true);
 
 interface UsageBarProps {
   label: string;
@@ -10,6 +12,8 @@ interface UsageBarProps {
   /** 是否属于按月重置、需要防浪费提醒的额度 */
   monthlyReset?: boolean;
   daysUntilReset?: number | null;
+  /** 可选：用量节奏（线性时间基准线与预留/透支百分比） */
+  pace?: UsagePaceInfo | null;
 }
 
 function formatBarLabel(label: string, mode: ProgressBarMode): string {
@@ -26,12 +30,21 @@ export function UsageBar({
   percent,
   monthlyReset = false,
   daysUntilReset = null,
+  pace = null,
 }: UsageBarProps) {
   const mode = useContext(ProgressBarModeContext);
+  const showUsagePace = useContext(ShowUsagePaceContext);
   const clamped = Math.min(100, Math.max(0, Math.round(percent)));
   const remaining = 100 - clamped;
   const displayPercent = mode === 'remaining' ? remaining : clamped;
   const displayLabel = formatBarLabel(label, mode);
+  const activePace = showUsagePace ? pace : null;
+  const isOverdraft = activePace?.status === 'overdraft';
+  const paceTickPercent = activePace
+    ? mode === 'remaining'
+      ? activePace.expectedRemainingPercent
+      : activePace.expectedUsedPercent
+    : null;
 
   const isNearLimit = clamped >= 85;
   const isWasteRisk =
@@ -42,7 +55,7 @@ export function UsageBar({
 
   const barClass = isNearLimit
     ? 'from-rose-500 to-orange-500'
-    : isWasteRisk
+    : isOverdraft || isWasteRisk
       ? 'from-amber-400 to-amber-500'
       : mode === 'remaining'
         ? 'from-emerald-500 to-teal-500'
@@ -50,9 +63,9 @@ export function UsageBar({
 
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="text-slate-500 dark:text-slate-400">{displayLabel}</span>
-        <div className="flex items-center gap-1.5">
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className="truncate text-slate-500 dark:text-slate-400">{displayLabel}</span>
+        <div className="flex shrink-0 items-center gap-1.5">
           {isNearLimit && (
             <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:bg-rose-950/70 dark:text-rose-300">
               即将用完
@@ -63,18 +76,38 @@ export function UsageBar({
               余量多 · 防浪费
             </span>
           )}
-          <span className="font-semibold text-slate-700 dark:text-slate-200">
+          {activePace && (
+            <span
+              className={`mr-1 font-medium tabular-nums ${
+                isOverdraft
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+              title={`线性时间基准：应${mode === 'remaining' ? `剩余 ${activePace.expectedRemainingPercent}%` : `已用 ${activePace.expectedUsedPercent}%`}`}
+            >
+              {Math.abs(activePace.deltaPercent).toFixed(1)}%{' '}
+              {isOverdraft ? '透支' : '预留'}
+            </span>
+          )}
+          <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">
             {mode === 'remaining'
               ? `剩 ${remaining}% · 已用 ${clamped}%`
               : `已用 ${clamped}% · 剩 ${remaining}%`}
           </span>
         </div>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+      <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
         <div
           className={`h-full rounded-full bg-gradient-to-r transition-all duration-300 ${barClass}`}
           style={{ width: `${Math.max(displayPercent > 0 ? 4 : 0, displayPercent)}%` }}
         />
+        {paceTickPercent !== null && paceTickPercent > 1 && paceTickPercent < 99 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 h-full w-[2px] -translate-x-1/2 bg-slate-900/55 dark:bg-white/80"
+            style={{ left: `${paceTickPercent}%` }}
+          />
+        )}
       </div>
     </div>
   );

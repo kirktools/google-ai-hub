@@ -1,4 +1,5 @@
 import { BookOpen } from 'lucide-react';
+import { computeUsagePace } from '../../../shared/pace';
 import { CardShell } from './CardShell';
 import { UsageBar } from './UsageBar';
 import type { PlatformCardProps } from './types';
@@ -29,11 +30,30 @@ export function NotebookLmCard(props: PlatformCardProps) {
         <UsageBar
           label={record.source === 'manual' ? '手动记录占比' : '当前 AI 用量已用（每日重置）'}
           percent={record.metrics.percent}
+          pace={
+            record.source === 'manual'
+              ? null
+              : computeUsagePace(
+                  record.metrics.percent,
+                  record.metrics.resetInfo,
+                  'daily',
+                  record.updatedAt
+                )
+          }
         />
       )}
 
       {typeof record.metrics.secondaryPercent === 'number' && (
-        <UsageBar label="每周限额已用" percent={record.metrics.secondaryPercent} />
+        <UsageBar
+          label="每周限额已用"
+          percent={record.metrics.secondaryPercent}
+          pace={computeUsagePace(
+            record.metrics.secondaryPercent,
+            record.metrics.resetInfo,
+            'weekly',
+            record.updatedAt
+          )}
+        />
       )}
 
       {record.metrics.resetInfo && (

@@ -263,7 +263,8 @@ struct MenuBarContentView: View {
                         if let platform = snapshot.platforms[id] {
                             PlatformCardView(
                                 platform: platform,
-                                isRemainingMode: snapshot.progressBarMode != "used"
+                                isRemainingMode: snapshot.progressBarMode != "used",
+                                showUsagePace: snapshot.showUsagePace ?? true
                             )
                         }
                     }
@@ -400,6 +401,7 @@ struct MenuBarContentView: View {
 struct PlatformCardView: View {
     let platform: SnapshotPlatform
     let isRemainingMode: Bool
+    let showUsagePace: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -423,7 +425,11 @@ struct PlatformCardView: View {
                                 .font(.system(size: 11, weight: .medium))
                         }
                         ForEach(group.bars, id: \.key) { bar in
-                            QuotaBarView(bar: bar, isRemainingMode: isRemainingMode)
+                            QuotaBarView(
+                                bar: bar,
+                                isRemainingMode: isRemainingMode,
+                                showUsagePace: showUsagePace
+                            )
                         }
                         if let reset = group.resetText, !reset.isEmpty {
                             Text(reset)
@@ -479,28 +485,47 @@ struct PlatformCardView: View {
 struct QuotaBarView: View {
     let bar: SnapshotBar
     let isRemainingMode: Bool
+    let showUsagePace: Bool
 
     var body: some View {
         let displayPercent = isRemainingMode ? bar.remainingPercent : bar.usedPercent
+        let hasPace = showUsagePace && bar.paceDeltaPercent != nil && bar.expectedRemainingPercent != nil
+        let paceDelta = bar.paceDeltaPercent ?? 0
+        let isOverdraft = hasPace && paceDelta < 0
+        let tickPercent: Double? = hasPace
+            ? (isRemainingMode ? bar.expectedRemainingPercent! : (100.0 - bar.expectedRemainingPercent!))
+            : nil
+
         let barColor: Color = bar.usedPercent >= 85
             ? Color(red: 0.94, green: 0.30, blue: 0.38)
-            : (isRemainingMode
-                ? Color(red: 0.10, green: 0.72, blue: 0.56)
-                : Color(red: 0.38, green: 0.42, blue: 0.95))
+            : isOverdraft
+                ? Color(red: 0.92, green: 0.68, blue: 0.12)
+                : (isRemainingMode
+                    ? Color(red: 0.10, green: 0.72, blue: 0.56)
+                    : Color(red: 0.38, green: 0.42, blue: 0.95))
 
         VStack(alignment: .leading, spacing: 3) {
-            HStack {
+            HStack(spacing: 4) {
                 Text(bar.label + (isRemainingMode ? "剩余" : "已用"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
-                Text(
-                    isRemainingMode
-                        ? "剩 \(bar.remainingPercent)% · 已用 \(bar.usedPercent)%"
-                        : "已用 \(bar.usedPercent)% · 剩 \(bar.remainingPercent)%"
-                )
-                .font(.system(size: 10.5, weight: .semibold))
-                .monospacedDigit()
+                HStack(spacing: 8) {
+                    if hasPace {
+                        Text(String(format: "%.1f%% %@", abs(paceDelta), isOverdraft ? "透支" : "预留"))
+                            .font(.system(size: 10, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(isOverdraft ? .orange : .secondary)
+                    }
+                    Text(
+                        isRemainingMode
+                            ? "剩 \(bar.remainingPercent)% · 已用 \(bar.usedPercent)%"
+                            : "已用 \(bar.usedPercent)% · 剩 \(bar.remainingPercent)%"
+                    )
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .monospacedDigit()
+                }
             }
 
             GeometryReader { geo in
@@ -515,6 +540,12 @@ struct QuotaBarView: View {
                                 geo.size.width * CGFloat(displayPercent) / 100.0
                             )
                         )
+                    if let tick = tickPercent, tick > 1, tick < 99 {
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.75))
+                            .frame(width: 1.5, height: 8)
+                            .offset(x: geo.size.width * CGFloat(tick) / 100.0 - 0.75)
+                    }
                 }
             }
             .frame(height: 6)

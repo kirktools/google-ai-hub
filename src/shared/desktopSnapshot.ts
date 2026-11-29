@@ -1,4 +1,5 @@
 import { BENEFIT_CATALOG, PLAN_DEFINITIONS } from './plans';
+import { computeUsagePace, type PaceWindowKind } from './pace';
 import type {
   BenefitRecord,
   DesktopBridgeStatus,
@@ -18,6 +19,10 @@ export interface SnapshotBarEntry {
   label: string;
   usedPercent: number;
   remainingPercent: number;
+  /** 线性时间节奏推算应剩余百分比（0-100） */
+  expectedRemainingPercent?: number;
+  /** 实际剩余 - 预期剩余（>0 预留，<0 透支） */
+  paceDeltaPercent?: number;
 }
 
 export interface SnapshotQuotaGroup {
@@ -52,6 +57,7 @@ export interface DesktopSnapshotV1 {
     daysUntilReset: number | null;
   };
   progressBarMode: ProgressBarMode;
+  showUsagePace: boolean;
   cardOrder: SyncableBenefitId[];
   platforms: Record<SyncableBenefitId, SnapshotPlatformEntry>;
 }
@@ -81,13 +87,27 @@ function sanitizeShortText(raw?: string): string | undefined {
   return cleaned ? cleaned.slice(0, 120) : undefined;
 }
 
-function makeBar(key: string, label: string, usedPercent: number): SnapshotBarEntry {
+function makeBar(
+  key: string,
+  label: string,
+  usedPercent: number,
+  paceSpec?: { resetInfo?: string; kind: PaceWindowKind; refMs?: number | null }
+): SnapshotBarEntry {
   const used = clampPercent(usedPercent);
+  const pace = paceSpec
+    ? computeUsagePace(used, paceSpec.resetInfo, paceSpec.kind, paceSpec.refMs)
+    : null;
   return {
     key,
     label,
     usedPercent: used,
     remainingPercent: 100 - used,
+    ...(pace
+      ? {
+          expectedRemainingPercent: pace.expectedRemainingPercent,
+          paceDeltaPercent: pace.deltaPercent,
+        }
+      : {}),
   };
 }
 
@@ -101,10 +121,22 @@ function buildPlatformGroups(
   if (id === 'antigravity') {
     const geminiBars: SnapshotBarEntry[] = [];
     if (typeof m.percent === 'number') {
-      geminiBars.push(makeBar('gemini_5h', '5 小时窗口', m.percent));
+      geminiBars.push(
+        makeBar('gemini_5h', '5 小时窗口', m.percent, {
+          resetInfo: m.resetInfo,
+          kind: '5h',
+          refMs: rec.updatedAt,
+        })
+      );
     }
     if (typeof m.secondaryPercent === 'number') {
-      geminiBars.push(makeBar('gemini_weekly', '每周限额', m.secondaryPercent));
+      geminiBars.push(
+        makeBar('gemini_weekly', '每周限额', m.secondaryPercent, {
+          resetInfo: m.resetInfo,
+          kind: 'weekly',
+          refMs: rec.updatedAt,
+        })
+      );
     }
     if (geminiBars.length > 0) {
       groups.push({
@@ -117,12 +149,16 @@ function buildPlatformGroups(
     const claudeBars: SnapshotBarEntry[] = [];
     if (m.extraBars && m.extraBars.length > 0) {
       m.extraBars.forEach((b, idx) => {
+        const cleanLabel = b.label
+          .replace(/^(?:Claude\s*\/\s*GPT)\s+/i, '')
+          .replace(/已用$/, '');
+        const kind: PaceWindowKind = /每周|weekly/i.test(cleanLabel) ? 'weekly' : '5h';
         claudeBars.push(
-          makeBar(
-            `claude_${idx}`,
-            b.label.replace(/^(?:Claude\s*\/\s*GPT)\s+/i, '').replace(/已用$/, ''),
-            b.percent
-          )
+          makeBar(`claude_${idx}`, cleanLabel, b.percent, {
+            resetInfo: m.secondaryResetInfo,
+            kind,
+            refMs: rec.updatedAt,
+          })
         );
       });
     }
@@ -146,7 +182,13 @@ function buildPlatformGroups(
       colab: '计算单元',
       notebooklm: '本日 AI 用量',
     };
-    bars.push(makeBar('primary', labelMap[id], m.percent));
+    const primaryPace =
+      id === 'gemini'
+        ? { resetInfo: m.resetInfo, kind: '5h' as const, refMs: rec.updatedAt }
+        : id === 'notebooklm'
+          ? { resetInfo: m.resetInfo, kind: 'daily' as const, refMs: rec.updatedAt }
+          : undefined;
+    bars.push(makeBar('primary', labelMap[id], m.percent, primaryPace));
   }
 
   if (typeof m.secondaryPercent === 'number') {
@@ -156,7 +198,11 @@ function buildPlatformGroups(
       flow: '今日赠送点数',
       notebooklm: '每周限额',
     };
-    bars.push(makeBar('secondary', secondaryMap[id] ?? '附加额度', m.secondaryPercent));
+    const secondaryPace =
+      id === 'gemini' || id === 'notebooklm'
+        ? { resetInfo: m.resetInfo, kind: 'weekly' as const, refMs: rec.updatedAt }
+        : undefined;
+    bars.push(makeBar('secondary', secondaryMap[id] ?? '附加额度', m.secondaryPercent, secondaryPace));
   }
 
   if (bars.length > 0 || m.resetInfo) {
@@ -226,6 +272,7 @@ export function buildDesktopSnapshot(state: HubStorageState): DesktopSnapshotV1 
       daysUntilReset,
     },
     progressBarMode: state.settings.progressBarMode,
+    showUsagePace: state.settings.showUsagePace,
     cardOrder: orderedSyncable,
     platforms,
   };

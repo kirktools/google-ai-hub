@@ -466,6 +466,25 @@ export function SettingsView({
         </div>
 
         <div className="flex items-center justify-between border-t border-slate-100 pt-2.5 dark:border-slate-800">
+          <div>
+            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              显示用量节奏
+            </span>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              按重置周期对比线性消耗进度，标记预留与透支比例
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={state.settings.showUsagePace}
+            onChange={(e) =>
+              void onUpdateSettings({ showUsagePace: e.target.checked })
+            }
+            className="h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+          />
+        </div>
+
+        <div className="flex items-center justify-between border-t border-slate-100 pt-2.5 dark:border-slate-800">
           <span className="text-xs text-slate-600 dark:text-slate-400">卡片顺序与折叠状态</span>
           <button
             type="button"

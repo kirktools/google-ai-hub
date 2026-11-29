@@ -49,6 +49,7 @@ export function createInitialState(): HubStorageState {
       manualResetDay: null,
       theme: 'system',
       progressBarMode: 'remaining',
+      showUsagePace: true,
       cardOrder: [...DEFAULT_CARD_ORDER],
       collapsedCards: ['ecosystem'],
       wasteAlertEnabled: true,
@@ -104,6 +105,7 @@ export function normalizeState(raw: unknown): HubStorageState {
     typeof rawInterval === 'number' && rawInterval >= 60 ? Math.floor(rawInterval) : 0;
   mergedSettings.progressBarMode =
     mergedSettings.progressBarMode === 'used' ? 'used' : 'remaining';
+  mergedSettings.showUsagePace = mergedSettings.showUsagePace !== false;
   mergedSettings.desktopShareEnabled = Boolean(mergedSettings.desktopShareEnabled);
 
   const mergedBenefits = { ...base.benefits };

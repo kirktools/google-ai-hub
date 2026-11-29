@@ -142,12 +142,27 @@
       }
       .bar-meta strong { color: var(--text); }
       .track {
+        position: relative;
         height: 7px;
         border-radius: 999px;
         background: var(--bar-bg);
         overflow: hidden;
       }
       .fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+      .pace-tick {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        transform: translateX(-50%);
+        background: rgba(255, 255, 255, 0.8);
+        pointer-events: none;
+      }
+      @media (prefers-color-scheme: light) {
+        .pace-tick { background: rgba(15, 23, 42, 0.55); }
+      }
+      .pace-over { color: #f59e0b; font-weight: 600; }
+      .pace-res { color: var(--muted); font-weight: 500; }
       .reset { font-size: 11px; color: var(--accent); font-weight: 500; }
       .foot { font-size: 10.5px; color: var(--muted); }
       .empty {
@@ -275,23 +290,43 @@
                     const barsHtml = (g.bars || [])
                       .map((b) => {
                         const pct = isRem ? b.remainingPercent : b.usedPercent;
+                        const showPace =
+                          snap.showUsagePace !== false &&
+                          typeof b.paceDeltaPercent === 'number' &&
+                          typeof b.expectedRemainingPercent === 'number';
+                        const isOver = showPace && b.paceDeltaPercent < 0;
+                        const tickPct = showPace
+                          ? isRem
+                            ? b.expectedRemainingPercent
+                            : 100 - b.expectedRemainingPercent
+                          : null;
                         const fillBg =
                           b.usedPercent >= 85
                             ? 'var(--bar-warn)'
-                            : isRem
-                              ? 'var(--bar-rem)'
-                              : 'var(--bar-used)';
+                            : isOver
+                              ? 'linear-gradient(90deg, #f59e0b, #eab308)'
+                              : isRem
+                                ? 'var(--bar-rem)'
+                                : 'var(--bar-used)';
                         const text = isRem
                           ? `剩 ${b.remainingPercent}% · 已用 ${b.usedPercent}%`
                           : `已用 ${b.usedPercent}% · 剩 ${b.remainingPercent}%`;
+                        const paceHtml = showPace
+                          ? `<span class="${isOver ? 'pace-over' : 'pace-res'}" style="margin-right:8px">${Math.abs(b.paceDeltaPercent).toFixed(1)}% ${isOver ? '透支' : '预留'}</span>`
+                          : '';
+                        const tickHtml =
+                          tickPct !== null && tickPct > 1 && tickPct < 99
+                            ? `<div class="pace-tick" style="left:${tickPct}%"></div>`
+                            : '';
                         return `
                           <div>
                             <div class="bar-meta">
                               <span>${escapeHtml(b.label)}${isRem ? '剩余' : '已用'}</span>
-                              <strong>${text}</strong>
+                              <span>${paceHtml}<strong>${text}</strong></span>
                             </div>
                             <div class="track">
                               <div class="fill" style="width:${Math.max(pct > 0 ? 4 : 0, pct)}%;background:${fillBg}"></div>
+                              ${tickHtml}
                             </div>
                           </div>
                         `;

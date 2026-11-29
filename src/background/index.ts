@@ -535,6 +535,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
   const displayChanged =
     next.settings.progressBarMode !== prev.settings.progressBarMode ||
+    next.settings.showUsagePace !== prev.settings.showUsagePace ||
     next.settings.manualPlanOverride !== prev.settings.manualPlanOverride ||
     next.settings.manualResetDay !== prev.settings.manualResetDay ||
     next.settings.cardOrder.join(',') !== prev.settings.cardOrder.join(',');

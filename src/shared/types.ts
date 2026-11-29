@@ -116,8 +116,10 @@ export interface UserSettings {
   manualResetDay: number | null;
   /** 主题模式 */
   theme: ThemeMode;
-  /** 进度条展示方式：按使用量（默认）或按剩余量 */
+  /** 进度条展示方式：按使用量或按剩余量（默认） */
   progressBarMode: ProgressBarMode;
+  /** 是否显示用量节奏（线性时间基准线 + 预留/透支百分比，默认开启） */
+  showUsagePace: boolean;
   /** 卡片展示顺序 */
   cardOrder: BenefitId[];
   /** 已折叠的卡片集合 */

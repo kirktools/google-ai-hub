@@ -38,7 +38,10 @@ import { EcosystemCard } from './components/EcosystemCard';
 import { Header } from './components/Header';
 import { SettingsView } from './components/SettingsView';
 import { PLATFORM_CARD_REGISTRY } from './components/cards';
-import { ProgressBarModeContext } from './components/cards/UsageBar';
+import {
+  ProgressBarModeContext,
+  ShowUsagePaceContext,
+} from './components/cards/UsageBar';
 
 export function App() {
   const [state, setState] = useState<HubStorageState>(() => createInitialState());
@@ -387,7 +390,8 @@ export function App() {
 
             {/* 权益卡片列表 */}
             <ProgressBarModeContext.Provider value={state.settings.progressBarMode}>
-              {visibleCardOrder.map((id, idx) => {
+              <ShowUsagePaceContext.Provider value={state.settings.showUsagePace}>
+                {visibleCardOrder.map((id, idx) => {
                 const collapsed = state.settings.collapsedCards.includes(id);
                 const canMoveUp = idx > 0;
                 const canMoveDown = idx < visibleCardOrder.length - 1;
@@ -439,6 +443,7 @@ export function App() {
                   />
                 );
               })}
+              </ShowUsagePaceContext.Provider>
             </ProgressBarModeContext.Provider>
 
             <footer className="pb-1 pt-2 text-center text-[10px] text-slate-400 dark:text-slate-500">

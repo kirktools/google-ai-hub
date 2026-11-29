@@ -1,4 +1,5 @@
 import { Terminal } from 'lucide-react';
+import { computeUsagePace } from '../../../shared/pace';
 import { CardShell } from './CardShell';
 import { UsageBar } from './UsageBar';
 import type { PlatformCardProps } from './types';
@@ -83,10 +84,28 @@ export function AntigravityCard(props: PlatformCardProps) {
             Gemini 模型
           </p>
           {typeof record.metrics.percent === 'number' && (
-            <UsageBar label="5 小时窗口已用" percent={record.metrics.percent} />
+            <UsageBar
+              label="5 小时窗口已用"
+              percent={record.metrics.percent}
+              pace={computeUsagePace(
+                record.metrics.percent,
+                record.metrics.resetInfo,
+                '5h',
+                record.updatedAt
+              )}
+            />
           )}
           {typeof record.metrics.secondaryPercent === 'number' && (
-            <UsageBar label="每周限额已用" percent={record.metrics.secondaryPercent} />
+            <UsageBar
+              label="每周限额已用"
+              percent={record.metrics.secondaryPercent}
+              pace={computeUsagePace(
+                record.metrics.secondaryPercent,
+                record.metrics.resetInfo,
+                'weekly',
+                record.updatedAt
+              )}
+            />
           )}
           {record.metrics.resetInfo && (
             <p className="pt-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
@@ -104,13 +123,23 @@ export function AntigravityCard(props: PlatformCardProps) {
           <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
             Claude / GPT 模型
           </p>
-          {extraBars.map((bar) => (
-            <UsageBar
-              key={bar.label}
-              label={stripGroupPrefix(bar.label)}
-              percent={bar.percent}
-            />
-          ))}
+          {extraBars.map((bar) => {
+            const clean = stripGroupPrefix(bar.label);
+            const kind = /每周|weekly/i.test(clean) ? 'weekly' : '5h';
+            return (
+              <UsageBar
+                key={bar.label}
+                label={clean}
+                percent={bar.percent}
+                pace={computeUsagePace(
+                  bar.percent,
+                  record.metrics.secondaryResetInfo,
+                  kind,
+                  record.updatedAt
+                )}
+              />
+            );
+          })}
           {record.metrics.secondaryResetInfo && (
             <p className="pt-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
               {formatAntigravityReset(record.metrics.secondaryResetInfo)}
