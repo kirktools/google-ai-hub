@@ -767,8 +767,8 @@ h1 {
   font-weight: 600;
 }
 
-.agy-plugin-selected svg,
-.agy-pane-tab svg {
+.agy-plugin-selected img,
+.agy-pane-tab img {
   flex: none;
 }
 

@@ -11,6 +11,8 @@
 3. 在 Antigravity App 左侧 **Plugins → Google AI Hub** 可打开全页看板。想边聊天边看时，先打开一条对话，点击右上角的 **侧面板（Side panel）** 按钮，再在面板顶部点 **＋ → Plugins → Google AI Hub**。安装后找不到入口时，退出并重新打开 Antigravity App。
 4. 要查看真实额度，先让 Chrome 扩展完成同步并开启「桌面共享」。在 macOS 可通过[菜单栏 App](https://kirktools.github.io/google-ai-hub/#desktop-macos)注册本地桥接；已经生成快照时，AGY 会直接读取，无需再次绑定。
 
+带有 `logo` 配置的插件在 Antigravity App 左侧「Plugins」列表和右侧面板标签都可显示 Google AI Hub 品牌图标。图标来自插件清单引用的 `assets/logo.svg`。
+
 ## 安全与边界说明
 1. `open_google_ai_hub` 入口工具仅返回最小状态 `{ ok: true }`，**不会把额度明细写入聊天上下文或模型工具结果**；
 2. 面板「重新读取」按钮**只重读本地 `snapshot.json`**，不反向触发 Chrome 采集；

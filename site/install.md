@@ -31,7 +31,7 @@
 
 1. 从版本清单的 agyPlugin.releaseUrl 下载 google-ai-hub-agy-plugin.zip 并解压。用支持 MCP Apps 的 Antigravity App（v2.34.0 或更高版本）。插件通过 node 启动，Antigravity App 可使用内置的 Node.js。
 2. 选择直接包含 plugin.json 和 mcp_config.json 的目录。将整个目录放入当前用户的 ~/.gemini/config/plugins/，或用已安装的 Antigravity CLI 执行 agy plugin install "<解压目录>"。已有同名插件时先核对实际安装位置，避免装出两个副本。
-3. **全页**：在 Antigravity App 左侧「Plugins」点「Google AI Hub」。
+3. **全页**：在 Antigravity App 左侧「Plugins」点「Google AI Hub」。带有品牌图标配置的版本会在左栏入口和右侧面板标签显示项目图标。
 4. **右侧面板**：打开一条对话，点右上角的侧面板按钮（Side panel）。面板展开后，点其顶部「＋」，再从「Plugins」选择「Google AI Hub」。
 5. 菜单里看不到插件时，退出并重新打开 Antigravity App，再到「Customizations → Installed → Google AI Hub → MCP」检查插件是否启用、服务是否已连接。
 6. 使用相同系统用户时，已有 Chrome 本地快照就能直接读取。若未生成，先完成上面的 Chrome 同步和桌面共享流程。macOS 可用菜单栏 App 注册一次桥接；也可以按项目 macOS 安装说明使用仓库的本地桥接脚本。面板中的「重新读取」只会重载快照。要刷新额度，在 Chrome 扩展同步。
