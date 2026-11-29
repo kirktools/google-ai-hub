@@ -7,6 +7,8 @@
 
 从 [GitHub Releases](https://github.com/kirktools/google-ai-hub/releases) 下载 macOS 版本的 `google-ai-hub-macos.dmg`。打开磁盘映像，将「Google AI Hub」拖到「应用程序」，再从「应用程序」打开。
 
+打开后，点击屏幕右上方菜单栏中的 AI Hub 图标查看面板。作为菜单栏应用，它不会在 Dock 中常驻。
+
 ## 源码本地构建（macOS 13+，仅需系统自带 Command Line Tools）
 
 ```bash

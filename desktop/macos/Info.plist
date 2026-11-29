@@ -8,6 +8,8 @@
 	<string>Google AI Hub</string>
 	<key>CFBundleExecutable</key>
 	<string>GoogleAIHubMenuBar</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.kirktools.google-ai-hub.menubar</string>
 	<key>CFBundleInfoDictionaryVersion</key>

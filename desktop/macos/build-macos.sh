@@ -14,7 +14,12 @@ rm -rf "${APP_BUNDLE}" "${ZIP_OUT}" "${DMG_OUT}"
 mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${APP_BUNDLE}/Contents/Helpers" "${APP_BUNDLE}/Contents/Resources"
 TARGET_DIR="$(mktemp -d "${BUILD_DIR}/.targets.XXXXXX")"
 trap 'rm -r "${TARGET_DIR}"' EXIT
-cp "${ROOT_DIR}/public/icons/icon-128.png" "${APP_BUNDLE}/Contents/Resources/BrandIcon.png"
+
+ICONSET="${TARGET_DIR}/AppIcon.iconset"
+mkdir -p "${ICONSET}"
+swift -module-cache-path /tmp/swift-module-cache "${SCRIPT_DIR}/render-app-icon.swift" \
+  "${ROOT_DIR}/public/icons/icon.svg" "${ICONSET}"
+iconutil -c icns "${ICONSET}" -o "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 
 echo "==> 1. Building native Swift Native Messaging Host..."
 MACOS_MIN_VERSION="${MIN_VERSION}" bash "${ROOT_DIR}/bridge/macos/build-host.sh"

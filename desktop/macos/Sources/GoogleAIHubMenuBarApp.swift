@@ -18,6 +18,7 @@ struct GoogleAIHubMenuBarApp: App {
                     bottomWarn: dual.bottomWarn,
                     isRemaining: dual.isRemaining
                 ))
+                .accessibilityLabel("Google AI Hub 用量")
             } else {
                 HStack(spacing: 4) {
                     Image(systemName: "sparkles")
@@ -206,7 +207,7 @@ struct MenuBarContentView: View {
     @ViewBuilder
     private var headerView: some View {
         HStack(alignment: .center, spacing: 8) {
-            if let iconURL = Bundle.main.url(forResource: "BrandIcon", withExtension: "png"),
+            if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
                let nsIcon = NSImage(contentsOf: iconURL) {
                 Image(nsImage: nsIcon)
                     .resizable()
@@ -334,9 +335,9 @@ struct MenuBarContentView: View {
     @ViewBuilder
     private var bridgeSetupView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("绑定 Chrome 扩展（Native Messaging）")
+            Text("绑定 Chrome 扩展")
                 .font(.system(size: 13, weight: .semibold))
-            Text("1. 打开 Chrome 中的 Google AI Hub → 设置 → 点击「复制扩展 ID」\n2. 粘贴到下方输入框并点击注册（生成精确 allowed_origins）\n3. 回到 Chrome 设置开启「桌面共享」开关")
+            Text("1. 在 Chrome 扩展的「设置 → 桌面共享」点击「复制扩展 ID」。\n2. 将 ID 粘贴到下方，点击「注册本地桥接」。\n3. 回到 Chrome 扩展的设置，开启「桌面共享」。")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineSpacing(3)
