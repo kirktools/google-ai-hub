@@ -208,6 +208,20 @@ h1 {
   background: var(--surface);
 }
 
+.inline-copy-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  scroll-margin-top: 80px;
+}
+
+#agy-install-instruction:not([hidden]) {
+  margin-top: 10px;
+}
+
 .ai-prompt-head {
   display: flex;
   align-items: center;

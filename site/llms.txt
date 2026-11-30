@@ -37,3 +37,4 @@ Chrome 扩展可以独立使用。启用「桌面共享」并注册本地桥接�
 - [Chrome 扩展 ZIP](https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip)：解压后在 Chrome 扩展管理页加载。
 - [macOS App 说明](https://raw.githubusercontent.com/kirktools/google-ai-hub/master/desktop/macos/README.md)：菜单栏 App、桥接和应用内更新。
 - [AGY 插件说明](https://raw.githubusercontent.com/kirktools/google-ai-hub/master/agy-plugin/README.md)：Antigravity App 的全页和侧边栏看板。
+- [在官网复制 AGY 安装指令](https://kirktools.github.io/google-ai-hub/#agy-ai-install)：可复制提示词，协助核验包、安装 AGY 和检查真实快照。

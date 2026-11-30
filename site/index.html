@@ -58,7 +58,7 @@
             <div class="ai-prompt-head">
               <span>请 AI 助手协助安装</span>
               <button
-                id="copy-ai-install"
+                data-copy-prompt="ai-install-prompt"
                 type="button"
                 class="copy-btn"
               >
@@ -278,7 +278,9 @@
             <div class="card-links">
               <a id="agy-release" class="text-link" href="https://github.com/kirktools/google-ai-hub/releases">AGY 版本下载</a>
               <a class="text-link" href="https://github.com/kirktools/google-ai-hub/blob/master/agy-plugin/README.md">安装说明</a>
+              <button id="agy-ai-install" type="button" class="text-link inline-copy-btn" data-copy-prompt="agy-install-instruction" aria-live="polite">复制 AI 安装指令</button>
             </div>
+            <pre id="agy-install-instruction" class="ai-prompt-code" hidden>请按 https://kirktools.github.io/google-ai-hub/install.md 的 Antigravity（AGY）章节帮我安装 Google AI Hub 插件。先检查现有 AGY 插件、Chrome 扩展和本地快照，已有安装和绑定就复用。按 https://kirktools.github.io/google-ai-hub/versions.json 的 agyPlugin 条目从 GitHub 下载，校验 SHA-256 后解压。首次手动安装时，把完整插件放到 ~/.gemini/config/plugins/google-ai-hub/，让 plugin.json 和 mcp_config.json 直接位于该目录下，然后退出并重新打开 Antigravity。只在缺少 Chrome 扩展时帮我安装它。完成后带我打开 AGY 的 Google AI Hub 看板；需要绑定时，指引我确认扩展 ID 并回 Chrome 开启桌面共享。不用安装 macOS 菜单栏 App。遇到需要我确认的系统或 Chrome 弹窗，请告诉我在哪点什么。最后确认 AGY 能看到真实用量。</pre>
           </article>
         </div>
       </div>
@@ -384,23 +386,28 @@
     </div>
   </footer>
   <script>
-    const copyButton = document.getElementById('copy-ai-install');
-    let resetCopyLabel;
-    copyButton.addEventListener('click', async () => {
-      const prompt = document.getElementById('ai-install-prompt');
-      try {
-        await navigator.clipboard.writeText(prompt.textContent.trim());
-        copyButton.textContent = '已复制';
-      } catch {
-        const range = document.createRange();
-        range.selectNodeContents(prompt);
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(range);
-        copyButton.textContent = '请手动复制';
-      }
-      clearTimeout(resetCopyLabel);
-      resetCopyLabel = setTimeout(() => { copyButton.textContent = '复制指令'; }, 2500);
+    document.querySelectorAll('[data-copy-prompt]').forEach((button) => {
+      const copyLabel = button.textContent.trim();
+      const prompt = document.getElementById(button.dataset.copyPrompt);
+      const hiddenByDefault = prompt.hidden;
+      let resetCopyLabel;
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(prompt.textContent.trim());
+          if (hiddenByDefault) prompt.hidden = true;
+          button.textContent = '已复制';
+        } catch {
+          prompt.hidden = false;
+          const range = document.createRange();
+          range.selectNodeContents(prompt);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          button.textContent = '请手动复制';
+        }
+        clearTimeout(resetCopyLabel);
+        resetCopyLabel = setTimeout(() => { button.textContent = copyLabel; }, 2500);
+      });
     });
 
     const agyCarousel = document.querySelector('.agy-preview');

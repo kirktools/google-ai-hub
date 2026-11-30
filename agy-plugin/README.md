@@ -6,8 +6,10 @@
 
 ## 安装与首次使用
 
+需要协助时，可在官网复制提示词，让 AI 按顺序检查安装、绑定及真实快照。 [在官网复制 AGY 安装指令](https://kirktools.github.io/google-ai-hub/#agy-ai-install)
+
 1. 在 [官网的 AGY 版本下载入口](https://kirktools.github.io/google-ai-hub/#desktop-agy) 下载并解压 `google-ai-hub-agy-plugin.zip`。看板运行在支持 MCP Apps 的 Antigravity App 中，插件通过 `node` 启动，Antigravity App 可使用内置的 Node.js。
-2. 把直接包含 `plugin.json` 和 `mcp_config.json` 的整个目录放入 `~/.gemini/config/plugins/`。也可以用 `agy plugin install <解压目录>` 安装本地插件。
+2. 首次手动安装时，将完整解压目录放到 `~/.gemini/config/plugins/google-ai-hub/`，确保 `plugin.json` 和 `mcp_config.json` 直接位于 `google-ai-hub/` 下。用 ⌘Q 完全退出并重新打开 Antigravity。若已安装 CLI，也可用 `agy plugin install "<直接包含 plugin.json 的解压目录>"`。更新时先核对已有安装位置和来源，沿用原安装方式。
 3. 在 Antigravity App 左侧 **Plugins → Google AI Hub** 可打开全页看板。想边聊天边看时，先打开一条对话，点击右上角的 **侧面板（Side panel）** 按钮，再在面板顶部点 **＋ → Plugins → Google AI Hub**。安装后找不到入口时，退出并重新打开 Antigravity App。
 4. 已有 Chrome 快照时，AGY 会直接读取。首次在 macOS 配置时，在 AGY 看板点「连接 Chrome」，按原生弹窗提示粘贴并确认当前扩展 ID。回到 Chrome 开启「桌面共享」，已开启时点「发布快照」。菜单栏 App 可选，装了也会复用同一份绑定。
 

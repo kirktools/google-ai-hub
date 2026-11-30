@@ -31,8 +31,20 @@
 
 ## 3. Antigravity（AGY）插件（可选）
 
+### 请 AI 助手协助安装 AGY
+
+可在官网复制专用指令。 [在官网复制 AGY 安装指令](https://kirktools.github.io/google-ai-hub/#agy-ai-install)
+
+给协助安装的 AI：
+
+- 用户只选 AGY 时，先检查 Chrome 扩展和 AGY 是否已安装。已有扩展沿用当前加载目录和 ID；已有桥接时复用，不用安装 macOS 菜单栏 App。不重置现有绑定或快照。
+- 从版本清单读取 `agyPlugin.downloadUrl` 和 `sha256`，核对下载来自项目 GitHub Release，校验 ZIP 后再解压。若清单不可用，从项目 Releases 找最新的 `agy-v*` 正式版本，用同一 Release 的 `SHA256SUMS.txt` 校验 `google-ai-hub-agy-plugin.zip`。首次手动安装按下方目录结构放置。已有 AGY 插件时先确认实际安装位置及来源，沿用原安装方式，避免多个副本。
+- 能访问本机时可协助准备并安装插件；只能聊天时，给出具体的下载项、解压目录和按钮路径。Chrome 权限、macOS 打开程序及绑定确认由用户操作。最后检查 AGY 显示真实快照与更新时间。
+
+### 手动安装与绑定
+
 1. 从版本清单的 agyPlugin.releaseUrl 下载 google-ai-hub-agy-plugin.zip 并解压。用支持 MCP Apps 的 Antigravity App（v2.34.0 或更高版本）。插件通过 node 启动，Antigravity App 可使用内置的 Node.js。
-2. 选择直接包含 plugin.json 和 mcp_config.json 的目录。将整个目录放入当前用户的 ~/.gemini/config/plugins/，或用已安装的 Antigravity CLI 执行 agy plugin install "<解压目录>"。已有同名插件时先核对实际安装位置，避免装出两个副本。
+2. 首次手动安装时，把包含 `plugin.json` 的完整解压目录放到 `~/.gemini/config/plugins/google-ai-hub/`。在 macOS 可用访达的「前往文件夹」（⌘⇧G）打开 `~/.gemini/config/`，按需创建下级目录。`plugin.json` 和 `mcp_config.json` 应直接位于 `google-ai-hub/` 下。放好后用 ⌘Q 完全退出并重新打开 Antigravity。若已安装 Antigravity CLI，也可运行 `agy plugin install "<直接包含 plugin.json 的解压目录>"`。已有同名插件时先核对实际安装位置，避免留下两个副本。
 3. **全页**：在 Antigravity App 左侧「Plugins」点「Google AI Hub」。带有品牌图标配置的版本会在左栏入口和右侧面板标签显示项目图标。
 4. **右侧面板**：打开一条对话，点右上角的侧面板按钮（Side panel）。面板展开后，点其顶部「＋」，再从「Plugins」选择「Google AI Hub」。
 5. 菜单里看不到插件时，退出并重新打开 Antigravity App，再到「Customizations → Installed → Google AI Hub → MCP」检查插件是否启用、服务是否已连接。
