@@ -551,7 +551,7 @@ export function SettingsView({
 
         {macBindingUrl && !state.settings.desktopShareEnabled && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            首次使用时，先点「绑定到 Mac」并在 App 中确认，再开启共享。
+            首次使用时，点「绑定到 Mac」在菜单栏 App 确认，或在 AGY 看板点「连接 Chrome」。完成绑定后开启共享。
           </p>
         )}
 

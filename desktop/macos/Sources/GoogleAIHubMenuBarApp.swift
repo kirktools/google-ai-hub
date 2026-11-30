@@ -393,6 +393,9 @@ struct MenuBarContentView: View {
         .onAppear {
             registeredChromeExtensionID = ChromeBridgeBinding.registeredID()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            registeredChromeExtensionID = ChromeBridgeBinding.registeredID()
+        }
         .onReceive(NotificationCenter.default.publisher(for: ChromeBridgeBinding.didChange)) { _ in
             registeredChromeExtensionID = ChromeBridgeBinding.registeredID()
             extensionIdInput = ""
@@ -453,7 +456,7 @@ struct MenuBarContentView: View {
             return
         }
         do {
-            try ChromeBridgeBinding.register(id)
+            try ChromeBridgeBinding.register(id, replacing: nil)
             setupIsError = false
             setupStatusMessage = "已注册桥接。回到 Chrome 扩展开启「桌面共享」，已开启时可以直接发布快照。"
         } catch {

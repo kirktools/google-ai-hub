@@ -74,7 +74,7 @@ Chrome 扩展负责采集和同步。下面两种看板都读取它生成的同�
 | **macOS 菜单栏 App** | 随时看额度摘要，点击菜单栏图标查看完整看板 | [下载 DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS 安装说明](desktop/macos/README.md) |
 | **Antigravity（AGY）插件** | 在 Antigravity 的全页或会话侧边栏查看用量 | [下载 AGY 插件](https://kirktools.github.io/google-ai-hub/#desktop-agy) · [AGY 安装说明](agy-plugin/README.md) |
 
-首次绑定或更换扩展时，从当前 Chrome 扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」。在 App 中确认即完成桥接注册，再回到同一个扩展开启共享。共享已开启时，点击「发布快照」。已有快照时，AGY 可直接读取，无需另绑一次。用量刷新由 Chrome 扩展负责。
+首次绑定或更换扩展时，从当前 Chrome 扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」。在 App 中确认即完成桥接注册，再回到同一个扩展开启共享。共享已开启时，点击「发布快照」。只用 AGY 时，在看板点「连接 Chrome」，在 macOS 弹窗输入并确认扩展 ID。两端共用同一份注册，后装的一端可以直接使用。用量刷新由 Chrome 扩展负责。
 
 ### 从源码构建（开发者）
 

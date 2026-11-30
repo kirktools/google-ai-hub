@@ -1,0 +1,124 @@
+import Foundation
+
+@main
+enum BindingScenarios {
+    private static let id = String(repeating: "a", count: 32)
+    private static let nextID = String(repeating: "b", count: 32)
+
+    static func main() throws {
+        let arguments = CommandLine.arguments.dropFirst().map { URL(fileURLWithPath: $0) }
+        guard arguments.count == 2 else {
+            fatalError("提供 App 和 AGY 发布包内各自的桥接程序路径。")
+        }
+        try exercise(first: arguments[0], second: arguments[1], scenario: "App → AGY")
+        try exercise(first: arguments[1], second: arguments[0], scenario: "AGY → App")
+    }
+
+    private static func exercise(first: URL, second: URL, scenario: String) throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("hub-bindings-\(UUID())")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let support = root.appendingPathComponent("Library/Application Support")
+        let firstCopy = root.appendingPathComponent("first/host")
+        let secondCopy = root.appendingPathComponent("second/host")
+        for (binary, destination) in [(first, firstCopy), (second, secondCopy)] {
+            try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: binary, to: destination)
+        }
+
+        let host = support.appendingPathComponent("GoogleAIHub/bin/google-ai-hub-host")
+        let manifest = support.appendingPathComponent(
+            "Google/Chrome/NativeMessagingHosts/\(ChromeBridgeBinding.hostName).json"
+        )
+        let snapshot = support.appendingPathComponent("GoogleAIHub/snapshot.json")
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == nil)
+
+        try ChromeBridgeBinding.register(id, replacing: nil, appSupport: support, bundledHost: firstCopy)
+        let identity = try inode(of: host)
+        let initialManifest = try Data(contentsOf: manifest)
+        let registration = try JSONSerialization.jsonObject(with: initialManifest) as? [String: Any]
+        precondition(registration?["path"] as? String == host.path)
+        precondition(registration?["allowed_origins"] as? [String] == ["chrome-extension://\(id)/"])
+
+        try writeSnapshot(to: snapshot, exportedAt: 1)
+        try ChromeBridgeBinding.register(id, replacing: id, appSupport: support, bundledHost: secondCopy)
+        let reusedIdentity = try inode(of: host)
+        let reusedManifest = try Data(contentsOf: manifest)
+        precondition(reusedIdentity == identity)
+        precondition(reusedManifest == initialManifest)
+
+        // 模拟卸载先装的一端，再重装它、卸载后装的一端。
+        try fm.removeItem(at: firstCopy.deletingLastPathComponent())
+        try ping(host)
+        try writeSnapshot(to: snapshot, exportedAt: 2)
+        try fm.createDirectory(at: firstCopy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.copyItem(at: first, to: firstCopy)
+        try fm.removeItem(at: secondCopy.deletingLastPathComponent())
+        try ping(host)
+        try writeSnapshot(to: snapshot, exportedAt: 3)
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == id)
+
+        try ChromeBridgeBinding.register(nextID, replacing: id, appSupport: support, bundledHost: firstCopy)
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == nextID)
+        let switchedIdentity = try inode(of: host)
+        precondition(switchedIdentity == identity)
+        do {
+            try ChromeBridgeBinding.register(id, replacing: id, appSupport: support, bundledHost: firstCopy)
+            fatalError("旧确认窗口不能覆盖新绑定。")
+        } catch {}
+        do {
+            try ChromeBridgeBinding.remove(id, appSupport: support)
+            fatalError("旧确认窗口不能删除新绑定。")
+        } catch {}
+
+        let savedSnapshot = try Data(contentsOf: snapshot)
+        try ChromeBridgeBinding.remove(nextID, appSupport: support)
+        precondition(!fm.fileExists(atPath: manifest.path))
+        let retainedSnapshot = try Data(contentsOf: snapshot)
+        precondition(retainedSnapshot == savedSnapshot)
+        try ping(host)
+        try ChromeBridgeBinding.register(nextID, replacing: nil, appSupport: support, bundledHost: firstCopy)
+        let restoredIdentity = try inode(of: host)
+        precondition(restoredIdentity == identity)
+        try fm.removeItem(at: host)
+        precondition(!ChromeBridgeBinding.hasInstalledHost(in: support))
+        try ChromeBridgeBinding.register(nextID, replacing: nextID, appSupport: support, bundledHost: firstCopy)
+        try ping(host)
+        print("通过：\(scenario)，含复用、卸载、换绑、过期确认、解绑与修复。")
+    }
+
+    private static func inode(of host: URL) throws -> NSNumber? {
+        try FileManager.default.attributesOfItem(atPath: host.path)[.systemFileNumber] as? NSNumber
+    }
+
+    private static func ping(_ host: URL) throws {
+        let process = Process()
+        process.executableURL = host
+        let input = Pipe()
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        try process.run()
+        let body = Data(#"{"action":"ping"}"#.utf8)
+        var size = UInt32(body.count).littleEndian
+        try input.fileHandleForWriting.write(contentsOf: Data(bytes: &size, count: 4) + body)
+        try input.fileHandleForWriting.close()
+        let reply = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let decoded = try JSONSerialization.jsonObject(with: reply.dropFirst(4)) as? [String: Any]
+        precondition(process.terminationStatus == 0 && decoded?["ok"] as? Bool == true)
+    }
+
+    private static func writeSnapshot(to file: URL, exportedAt: Double) throws {
+        let raw = """
+            {"action":"write_snapshot","snapshot":{"schemaVersion":1,"publisherId":"fixture",
+            "exportedAt":\(exportedAt),"plan":{"id":"pro","name":"Google AI Pro","source":"detected"},
+            "progressBarMode":"remaining","cardOrder":[],"platforms":{}}}
+            """
+        precondition(handleMessage(Data(raw.utf8), fileURL: file)["ok"] as? Bool == true)
+        let result = try JSONDecoder().decode(SnapshotPayload.self, from: Data(contentsOf: file))
+        precondition(result.exportedAt == exportedAt)
+    }
+}

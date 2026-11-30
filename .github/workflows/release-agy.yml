@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   release-agy:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     outputs:
       agy_version: ${{ steps.publish.outputs.agy_version }}
       agy_tag: ${{ steps.publish.outputs.agy_tag }}
@@ -23,6 +23,8 @@ jobs:
         run: test "$(node -p "require('./agy-plugin/plugin.json').version")" = "${GITHUB_REF_NAME#agy-v}"
       - name: Package AGY MCP App plugin
         run: bash agy-plugin/package-agy.sh
+      - name: Verify bundled macOS bridge
+        run: unzip -l agy-plugin/build/google-ai-hub-agy-plugin.zip bin/google-ai-hub-host
       - name: Create GitHub Release (make_latest=false)
         id: publish
         env:
@@ -30,7 +32,7 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#agy-v}"
-          SHA256="$(sha256sum agy-plugin/build/google-ai-hub-agy-plugin.zip | awk '{print $1}')"
+          SHA256="$(shasum -a 256 agy-plugin/build/google-ai-hub-agy-plugin.zip | awk '{print $1}')"
           gh release create "$TAG" \
             agy-plugin/build/google-ai-hub-agy-plugin.zip \
             agy-plugin/build/SHA256SUMS.txt \

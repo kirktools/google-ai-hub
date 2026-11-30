@@ -292,6 +292,12 @@
         <div id="updated-sub" class="sub">本地只读快照</div>
         <button id="btn-update" class="link-btn" type="button">检查更新</button>
       </div>
+      <section id="binding-panel" class="update-panel" hidden>
+        <div class="update-panel-head">
+          <p id="binding-status" aria-live="polite"></p>
+          <button id="btn-binding" class="link-btn" type="button">连接 Chrome</button>
+        </div>
+      </section>
       <section id="update-panel" class="update-panel" hidden>
         <div class="update-panel-head">
           <p id="update-status" aria-live="polite"></p>
@@ -326,6 +332,12 @@
       let updateResult;
       let dismissedUpdate;
       let checkingUpdate = false;
+      const bindingPanel = document.getElementById('binding-panel');
+      const bindingStatus = document.getElementById('binding-status');
+      const btnBinding = document.getElementById('btn-binding');
+      let bindingBusy = false;
+      let chromeBindingState;
+      let snapshotMissing = false;
 
       let currentMode = 'live';
       let rpcSeq = 1;
@@ -355,7 +367,7 @@
         }
       });
 
-      function callHost(method, params) {
+      function callHost(method, params, timeout = 8000) {
         return new Promise((resolve, reject) => {
           const id = rpcSeq++;
           pending.set(id, { resolve, reject });
@@ -365,7 +377,7 @@
               pending.delete(id);
               reject(new Error('timeout'));
             }
-          }, 8000);
+          }, timeout);
         });
       }
 
@@ -387,11 +399,23 @@
           .replace(/>/g, '&gt;');
       }
 
+      function renderMissingSnapshot() {
+        const message = {
+          unbound: '先点「连接 Chrome」完成绑定，再到 Chrome 扩展开启「桌面共享」。',
+          repair: '先点「修复绑定」，再回 Chrome 扩展开启「桌面共享」或点击「发布快照」。',
+          missing_host: '请先安装官网提供的 AGY 插件包，再绑定 Chrome 扩展。',
+        }[chromeBindingState] ||
+          '请先在 Chrome 扩展的「设置与备份 → 桌面共享」开启共享。已开启时，点击「发布快照」。回到这里点右上角重新读取。';
+        rootEl.innerHTML = `<div class="card empty">${escapeHtml(message)}</div>`;
+      }
+
       function renderPayload(data) {
+        snapshotMissing = data?.state === 'missing';
         if (!data || data.state !== 'loaded' || !data.snapshot) {
-          planPillEl.textContent = '未连接快照';
-          updatedSubEl.textContent = data?.snapshotPath ? `快照路径：${data.snapshotPath}` : '本地只读快照';
-          rootEl.innerHTML = `<div class="card empty">${escapeHtml(data?.message || '尚未读取到本地快照')}</div>`;
+          planPillEl.textContent = snapshotMissing && chromeBindingState === 'registered' ? '等待 Chrome 发布' : '未连接快照';
+          updatedSubEl.textContent = '本地只读快照';
+          if (snapshotMissing) renderMissingSnapshot();
+          else rootEl.innerHTML = `<div class="card empty">${escapeHtml(data?.message || '尚未读取到本地快照')}</div>`;
           return;
         }
 
@@ -496,6 +520,45 @@
         rootEl.innerHTML = cardsHtml.join('');
       }
 
+      async function refreshBinding(configure = false) {
+        if (bindingBusy) return;
+        bindingBusy = true;
+        btnBinding.disabled = true;
+        if (configure) bindingStatus.textContent = '请在 macOS 弹窗中完成操作。';
+        try {
+          const result = await callHost('tools/call', {
+            name: configure ? 'open_chrome_binding_dialog' : 'chrome_binding_status',
+          }, configure ? 125000 : 8000);
+          const state = JSON.parse(result.content[0].text);
+          chromeBindingState = state.state;
+          if (snapshotMissing) {
+            planPillEl.textContent = state.state === 'registered' ? '等待 Chrome 发布' : '未连接快照';
+            renderMissingSnapshot();
+          }
+          bindingPanel.hidden = state.state === 'unsupported';
+          btnBinding.hidden = state.state === 'missing_host';
+          if (state.state === 'registered') {
+            bindingStatus.textContent = `已注册扩展 ID：${state.extensionId}`;
+            btnBinding.textContent = '管理绑定';
+          } else if (state.state === 'repair') {
+            bindingStatus.textContent = '已登记扩展，但桥接程序缺失。';
+            btnBinding.textContent = '修复绑定';
+          } else {
+            bindingStatus.textContent = ({
+              unbound: '首次使用请连接 Chrome 扩展。',
+              busy: '请完成已打开的 macOS 绑定弹窗。',
+              missing_host: '当前插件包缺少 macOS 桥接程序，请安装官网发布包。',
+            })[state.state] || state.message || '无法检查 Chrome 绑定。';
+            btnBinding.textContent = '连接 Chrome';
+          }
+        } catch {
+          bindingStatus.textContent = '无法检查 Chrome 绑定，请重新读取。';
+        } finally {
+          bindingBusy = false;
+          btnBinding.disabled = false;
+        }
+      }
+
       async function loadSnapshot() {
         try {
           const result = await callHost('tools/call', {
@@ -505,6 +568,7 @@
           const text = result?.content?.[0]?.text;
           renderPayload(text ? JSON.parse(text) : null);
         } catch (err) {
+          snapshotMissing = false;
           rootEl.innerHTML = `<div class="card empty">读取本地快照失败：${escapeHtml(err.message)}</div>`;
         }
       }
@@ -600,7 +664,13 @@
         }
       });
 
+      btnBinding.addEventListener('click', async () => {
+        await refreshBinding(true);
+        await loadSnapshot();
+      });
+
       btnReload.addEventListener('click', () => {
+        void refreshBinding();
         btnReload.classList.add('spinning');
         void loadSnapshot().finally(() => {
           setTimeout(() => btnReload.classList.remove('spinning'), 350);
@@ -616,6 +686,7 @@
 
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
+          void refreshBinding();
           void loadSnapshot();
         }
       });
@@ -628,6 +699,7 @@
         .then(() => {
           window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized' }, '*');
           void checkUpdate(false);
+          void refreshBinding();
           return loadSnapshot();
         })
         .catch(() => loadSnapshot());

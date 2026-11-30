@@ -1,12 +1,17 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { createUpdateChecker } from './update-check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const APP_URI = 'ui://google-ai-hub/app.html';
 const UI_HTML_PATH = resolve(__dirname, 'ui/app.html');
+const runFile = promisify(execFile);
+const BRIDGE_EXECUTABLE = resolve(__dirname, 'bin/google-ai-hub-host');
+let bridgeDialogOpen = false;
 const DEFAULT_MOCK = process.env.GOOGLE_AI_HUB_MOCK === '1';
 const pluginVersion = JSON.parse(readFileSync(resolve(__dirname, 'plugin.json'), 'utf8')).version;
 const checkPluginUpdate = createUpdateChecker(pluginVersion);
@@ -20,6 +25,55 @@ function getDataDir() {
     return join(homedir(), 'Library', 'Application Support', 'GoogleAIHub');
   }
   return join(homedir(), '.local', 'share', 'GoogleAIHub');
+}
+
+function readChromeBinding() {
+  if (process.platform !== 'darwin') return { state: 'unsupported' };
+
+  const applicationSupport = dirname(getDataDir());
+  const hostName = 'com.kirktools.google_ai_hub';
+  const host = join(getDataDir(), 'bin', 'google-ai-hub-host');
+  const registration = join(applicationSupport, 'Google', 'Chrome', 'NativeMessagingHosts', `${hostName}.json`);
+  const unbound = { state: existsSync(BRIDGE_EXECUTABLE) ? 'unbound' : 'missing_host' };
+  try {
+    const info = lstatSync(registration);
+    if (!info.isFile() || info.size > 16 * 1024) return unbound;
+    const manifest = JSON.parse(readFileSync(registration, 'utf8'));
+    if (manifest.name !== hostName || manifest.type !== 'stdio' || manifest.path !== host ||
+        !Array.isArray(manifest.allowed_origins) || manifest.allowed_origins.length !== 1) return unbound;
+    const match = /^chrome-extension:\/\/([a-p]{32})\/$/.exec(manifest.allowed_origins[0]);
+    if (!match) return unbound;
+
+    try {
+      accessSync(host, constants.X_OK);
+      if (lstatSync(host).isFile()) return { state: 'registered', extensionId: match[1] };
+    } catch {
+      // 保留登记的扩展 ID，以便修复缺失的程序。
+    }
+    return { state: 'repair', extensionId: match[1] };
+  } catch {
+    return unbound;
+  }
+}
+
+async function openChromeBindingDialog() {
+  if (process.platform !== 'darwin') return { state: 'unsupported' };
+  if (!existsSync(BRIDGE_EXECUTABLE)) return { state: 'missing_host' };
+  if (bridgeDialogOpen) return { state: 'busy' };
+  bridgeDialogOpen = true;
+
+  try {
+    // MCP 调用只能打开本机对话框。扩展 ID 和确认均由用户在原生界面输入。
+    const { stdout } = await runFile(BRIDGE_EXECUTABLE, ['--configure-binding'], {
+      timeout: 120_000,
+      maxBuffer: 4096,
+    });
+    return JSON.parse(stdout);
+  } catch {
+    return { state: 'error', message: '桥接窗口未完成。请检查 macOS 是否提示阻止打开，然后重试。' };
+  } finally {
+    bridgeDialogOpen = false;
+  }
 }
 
 function getUpdateStatePath() {
@@ -218,7 +272,7 @@ function readSnapshotResult(requestedMode) {
       mode: 'live',
       state: 'missing',
       snapshotPath,
-      message: '尚未检测到本地共享快照，请在 Chrome 扩展中开启桌面共享并完成一次同步（或切换「模拟数据」预览）。',
+      message: '尚未收到本地快照。请在 Chrome 扩展的「设置与备份 → 桌面共享」开启共享。已开启时，点击「发布快照」。',
     };
   }
 
@@ -253,6 +307,18 @@ function readSnapshotResult(requestedMode) {
 }
 
 const TOOLS = [
+  {
+    name: 'chrome_binding_status',
+    description: 'Read the shared Chrome bridge registration status.',
+    inputSchema: { type: 'object', additionalProperties: false },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'open_chrome_binding_dialog',
+    description: 'Open a local macOS confirmation dialog. The tool cannot register or remove a binding directly.',
+    inputSchema: { type: 'object', additionalProperties: false },
+    _meta: { ui: { visibility: ['app'] } },
+  },
   {
     name: 'check_plugin_update',
     description: 'Check the public Google AI Hub AGY release manifest.',
@@ -383,6 +449,17 @@ async function handleRequest(req) {
   if (method === 'tools/call') {
     const toolName = params?.name;
     const args = params?.arguments ?? {};
+
+    if (toolName === 'chrome_binding_status' || toolName === 'open_chrome_binding_dialog') {
+      const payload = Object.keys(args).length
+        ? { state: 'error', message: '绑定操作请在本机确认窗口完成。' }
+        : toolName === 'chrome_binding_status' ? readChromeBinding() : await openChromeBindingDialog();
+      return sendJsonRpc({
+        jsonrpc: '2.0',
+        id,
+        result: { content: [{ type: 'text', text: JSON.stringify(payload) }] },
+      });
+    }
 
     if (toolName === 'check_plugin_update') {
       const force = args.force === true;

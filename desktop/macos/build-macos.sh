@@ -36,6 +36,7 @@ for arch in arm64 x86_64; do
     "${SCRIPT_DIR}/Sources/SnapshotStore.swift" \
     "${SCRIPT_DIR}/Sources/UpdateStore.swift" \
     "${SCRIPT_DIR}/Sources/MacUpdateInstaller.swift" \
+    "${ROOT_DIR}/bridge/macos/ChromeBridgeRegistration.swift" \
     "${SCRIPT_DIR}/Sources/ChromeBridgeBinding.swift" \
     "${SCRIPT_DIR}/Sources/GoogleAIHubMenuBarApp.swift" \
     -o "${TARGET_DIR}/app-${arch}"
