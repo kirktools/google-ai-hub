@@ -43,7 +43,7 @@
   7. **Google Antigravity**：自动读取 Gemini & Claude/GPT 模型的 5 小时滚动窗口与每周剩余额度及恢复倒计时
   8. **生态附加福利（折叠区）**：Workspace AI、YouTube Premium、家庭组共享等
 - **月度防浪费提醒**：距离账单/额度重置日 ≤ 5 天时，在面板顶部柔和提醒检查当月可消耗额度。
-- **浅色 / 深色主题 & 本地备份**：支持跟随系统/手动切换主题、JSON 导出/导入备份、一键清空缓存。
+- **浅色 / 深色主题 & 本地备份**：顶部日月按钮在浅色与深色间切换，设置中可选择跟随系统。支持 JSON 导出/导入备份及一键清空缓存。
 - **优雅降级容错**：内置中英文多策略文本解析，即使 Google 页面改版，也能优雅降级为「套餐参考 + 一键直达官网 + 手动校准」，绝不报错崩溃。
 
 ---
@@ -120,7 +120,7 @@ pnpm release agy major
 pnpm release macos current
 ```
 
-桌面端命令在干净的 `master` 上更新、打包并提交所选组件的版本，支持 `patch`、`minor`、`major`、`current` 和具体版本号。使用 `current` 时沿用清单版本，适用于首次发布或重试尚未推送的标签。Actions 创建各自的普通 Release，仓库的 Latest 仍由 Chrome 发版维护。发布时等上一端的 Pages 部署完成再发下一端。macOS 打包需在 macOS 上运行。
+桌面端命令在干净的 `master` 上更新、打包并提交所选组件的版本，支持 `patch`、`minor`、`major`、`current` 和具体版本号。使用 `current` 时沿用清单版本，适用于首次发布或重试尚未推送的标签。Actions 创建各自的普通 Release，仓库的 Latest 仍由 Chrome 发版维护。三端都发时先发 macOS 和 AGY，再发 Chrome，让 Chrome 发布正文引用两个最新桌面端。每发一端，等该端 Release 和 Pages 流水线结束后再发下一端。macOS 打包需在 macOS 上运行。
 
 ### 4. 日常使用说明
 
