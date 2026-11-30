@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BellRing } from 'lucide-react';
 import { BENEFIT_CATALOG, PLAN_DEFINITIONS } from '../shared/plans';
 import {
@@ -48,7 +48,11 @@ export function App() {
   const [view, setView] = useState<'dashboard' | 'settings'>('dashboard');
   const [calibratingId, setCalibratingId] = useState<BenefitId | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [, setRelativeTime] = useState(() => Date.now());
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const [pendingTheme, setPendingTheme] = useState<ThemeMode | null>(null);
+  const theme = pendingTheme ?? state.settings.theme;
+  const isDark = theme === 'dark' || (theme === 'system' && systemDark);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const hasAutoSyncedRef = useRef(false);
@@ -88,9 +92,9 @@ export function App() {
     return () => chrome.storage.onChanged.removeListener(onChanged);
   }, []);
 
-  // 每秒刷新一次冷却倒计时
+  // 卡片的更新时间和用量节奏只需按分钟刷新。
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    const timer = window.setInterval(() => setRelativeTime(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -101,21 +105,17 @@ export function App() {
     });
   }, []);
 
-  // 同步浅色/深色主题到 html class
   useEffect(() => {
-    const root = document.documentElement;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const updateSystemTheme = () => setSystemDark(media.matches);
+    updateSystemTheme();
+    media.addEventListener('change', updateSystemTheme);
+    return () => media.removeEventListener('change', updateSystemTheme);
+  }, []);
 
-    const applyTheme = () => {
-      const mode = state.settings.theme;
-      const shouldDark = mode === 'dark' || (mode === 'system' && media.matches);
-      root.classList.toggle('dark', shouldDark);
-    };
-
-    applyTheme();
-    media.addEventListener('change', applyTheme);
-    return () => media.removeEventListener('change', applyTheme);
-  }, [state.settings.theme]);
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
 
   const activePlanId = getActivePlanId(state);
   const activePlan = PLAN_DEFINITIONS[activePlanId];
@@ -127,11 +127,6 @@ export function App() {
         : 'pending';
   const activeResetDay = getActiveResetDay(state);
   const daysUntilReset = getDaysUntilReset(activeResetDay);
-
-  const cooldownRemainingMs = Math.max(
-    0,
-    (state.syncProgress.lastCooldownUntil ?? 0) - nowMs
-  );
 
   // 月度防浪费提醒：距离重置 <= 5 天且套餐包含按月重置的权益
   const wasteAlertItems = useMemo(() => {
@@ -160,11 +155,13 @@ export function App() {
     setState(next);
   };
 
-  const handleCycleTheme = () => {
-    const order: ThemeMode[] = ['system', 'light', 'dark'];
-    const idx = order.indexOf(state.settings.theme);
-    const nextTheme = order[(idx + 1) % order.length];
-    void handleUpdateSettings({ theme: nextTheme });
+  const handleToggleTheme = () => {
+    if (pendingTheme) return;
+    const nextTheme = isDark ? 'light' : 'dark';
+    setPendingTheme(nextTheme);
+    void handleUpdateSettings({ theme: nextTheme })
+      .catch(() => showToast('主题保存失败，请重试'))
+      .finally(() => setPendingTheme(null));
   };
 
   const handleSyncAll = async () => {
@@ -252,15 +249,15 @@ export function App() {
         daysUntilReset={daysUntilReset}
         resetDay={activeResetDay}
         syncProgress={state.syncProgress}
-        cooldownRemainingMs={cooldownRemainingMs}
-        theme={state.settings.theme}
+        theme={theme}
+        isDark={isDark}
         view={view}
         availableUpdateVersion={
           updateInfo?.hasUpdate && !updateInfo.dismissed ? updateInfo.latestVersion : null
         }
         onOpenUpdateModal={() => setShowUpdateModal(true)}
         onToggleView={() => setView(view === 'dashboard' ? 'settings' : 'dashboard')}
-        onCycleTheme={handleCycleTheme}
+        onToggleTheme={handleToggleTheme}
         onSyncAll={() => void handleSyncAll()}
       />
 
@@ -270,7 +267,7 @@ export function App() {
         </div>
       )}
 
-      <main className="flex-1 overflow-y-auto">
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {view === 'settings' ? (
           <SettingsView
             state={state}

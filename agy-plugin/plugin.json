@@ -2,5 +2,5 @@
   "name": "google-ai-hub",
   "logo": "assets/logo.svg",
   "version": "0.1.0",
-  "description": "Google AI Hub 只读侧边栏与全局页 MCP App 插件（读取本地共享快照，支持模拟数据预览）"
+  "description": "Google AI Hub 只读侧边栏与全局页 MCP App 插件（读取本地共享快照）"
 }

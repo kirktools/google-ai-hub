@@ -58,38 +58,32 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
       - name: Preserve live version manifest
-        env:
-          MANIFEST_COMPONENT: ${{ inputs.manifest_component }}
         run: |
-          # 手动部署也继承已经发布的版本，避免用仓库中的初始清单覆盖线上版本。
+          # 仅作软兜底：读取线上 versions.json 失败或非 200 时不中断，仅在有效时复制以保留旧版可能缺失的 sha256。
           live_manifest="$(mktemp)"
+          trap 'rm -f "$live_manifest"' EXIT
           status="$(curl -sSL --connect-timeout 10 --max-time 30 --write-out '%{http_code}' \
             "https://kirktools.github.io/google-ai-hub/versions.json?sync=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-            -o "$live_manifest")"
+            -o "$live_manifest" || true)"
           if [ "$status" = 200 ]; then
-            node -e '
+            if node -e '
               const data = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
               if (data?.manifestVersion !== 1 || typeof data.chrome?.version !== "string" ||
-                  !/^\d+\.\d+\.\d+$/.test(data.chrome.version) || typeof data.chrome?.downloadUrl !== "string") {
-                throw new Error("线上清单缺少有效的 Chrome 版本，停止部署");
+                  !/^\d+\.\d+\.\d+$/.test(data.chrome.version)) {
+                process.exit(1);
               }
-            ' "$live_manifest"
-            cp "$live_manifest" site/versions.json
-          elif [ "$status" = 404 ] && { [ -z "$MANIFEST_COMPONENT" ] || [ "$MANIFEST_COMPONENT" = chrome ]; }; then
-            # 仅当整个站点也尚未发布时，才使用仓库内的初始版本清单。
-            site_status="$(curl -sSL --connect-timeout 10 --max-time 30 -o /dev/null --write-out '%{http_code}' \
-              "https://kirktools.github.io/google-ai-hub/?sync=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")"
-            if [ "$site_status" != 404 ]; then
-              echo "::error::官网已存在但无法读取线上版本清单，停止部署。"
-              exit 1
+            ' "$live_manifest" 2>/dev/null; then
+              cp "$live_manifest" site/versions.json
+              echo "已继承线上 versions.json 作为兜底基线。"
+            else
+              echo "线上 versions.json 格式不满足基线条件，将完全从 GitHub Releases 重建。"
             fi
           else
-            echo "::error::无法保留线上版本清单（HTTP $status），停止部署。"
-            exit 1
+            echo "未读取到线上 versions.json（HTTP ${status:-000}），将直接从 GitHub Releases 重建。"
           fi
-      - name: Update component entry
-        if: inputs.manifest_component != ''
+      - name: Sync version manifest from GitHub Releases
         env:
+          GH_TOKEN: ${{ github.token }}
           MANIFEST_COMPONENT: ${{ inputs.manifest_component }}
           MANIFEST_VERSION: ${{ inputs.manifest_version }}
           MANIFEST_TAG: ${{ inputs.manifest_tag }}
@@ -97,14 +91,25 @@ jobs:
           MANIFEST_RELEASE_URL: ${{ inputs.manifest_release_url }}
           MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
         run: |
-          node scripts/update-versions-manifest.mjs \
-            --component "$MANIFEST_COMPONENT" \
-            --version "$MANIFEST_VERSION" \
-            --tag "$MANIFEST_TAG" \
-            --download-url "$MANIFEST_DOWNLOAD_URL" \
-            --release-url "$MANIFEST_RELEASE_URL" \
-            --sha256 "$MANIFEST_SHA256" \
+          releases_file="$(mktemp)"
+          trap 'rm -f "$releases_file"' EXIT
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$releases_file"
+          args=(
+            --releases-file "$releases_file"
+            --repo "$GITHUB_REPOSITORY"
             --min-schema 1
+          )
+          if [ -n "$MANIFEST_COMPONENT" ]; then
+            args+=(
+              --component "$MANIFEST_COMPONENT"
+              --version "$MANIFEST_VERSION"
+              --tag "$MANIFEST_TAG"
+              --download-url "$MANIFEST_DOWNLOAD_URL"
+              --release-url "$MANIFEST_RELEASE_URL"
+              --sha256 "$MANIFEST_SHA256"
+            )
+          fi
+          node scripts/update-versions-manifest.mjs "${args[@]}"
       - name: Restore missing AGY release entry
         if: github.event_name == 'workflow_dispatch' && inputs.repair_agy_tag != ''
         env:

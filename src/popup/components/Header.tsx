@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpCircle,
@@ -18,13 +19,13 @@ interface HeaderProps {
   daysUntilReset: number | null;
   resetDay: number | null;
   syncProgress: SyncProgressState;
-  cooldownRemainingMs: number;
   theme: ThemeMode;
+  isDark: boolean;
   view: 'dashboard' | 'settings';
   availableUpdateVersion?: string | null;
   onOpenUpdateModal?: () => void;
   onToggleView: () => void;
-  onCycleTheme: () => void;
+  onToggleTheme: () => void;
   onSyncAll: () => void;
 }
 
@@ -46,27 +47,44 @@ export function Header({
   daysUntilReset,
   resetDay,
   syncProgress,
-  cooldownRemainingMs,
   theme,
+  isDark,
   view,
   availableUpdateVersion,
   onOpenUpdateModal,
   onToggleView,
-  onCycleTheme,
+  onToggleTheme,
   onSyncAll,
 }: HeaderProps) {
   const badgeStyle =
     planSource === 'pending'
       ? PLAN_BADGE_STYLES.slate
       : PLAN_BADGE_STYLES[plan.badgeColor] ?? PLAN_BADGE_STYLES.indigo;
-  const inCooldown = !syncProgress.running && cooldownRemainingMs > 0;
+  const cooldownUntil = view === 'dashboard' && !syncProgress.running
+    ? syncProgress.lastCooldownUntil
+    : null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const cooldownRemainingMs = Math.max(0, (cooldownUntil ?? 0) - Math.max(nowMs, Date.now()));
+  const inCooldown = cooldownRemainingMs > 0;
+
+  // 只有显示冷却倒计时时才计时。此状态留在标题区，卡片无需随秒数重渲染。
+  useEffect(() => {
+    if (!cooldownUntil || cooldownUntil <= Date.now()) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= cooldownUntil) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownUntil]);
   const progressPercent =
     syncProgress.running && syncProgress.totalSteps > 0
       ? Math.round((syncProgress.currentStep / syncProgress.totalSteps) * 100)
       : 0;
 
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/90 px-4 pb-3 pt-3.5 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/90">
+    <header className="shrink-0 border-b border-slate-200/80 bg-white px-4 pb-3 pt-3.5 dark:border-slate-800/80 dark:bg-slate-900">
       {/* 顶部标题与操作栏 */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
@@ -109,11 +127,11 @@ export function Header({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={onCycleTheme}
-            title={`切换主题（当前：${theme === 'system' ? '跟随系统' : theme === 'dark' ? '深色' : '浅色'}）`}
+            onClick={onToggleTheme}
+            title={`切换到${isDark ? '浅色' : '深色'}（当前：${theme === 'system' ? '跟随系统' : isDark ? '深色' : '浅色'}）`}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
-            {theme === 'dark' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            {isDark ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
           </button>
           <button
             type="button"
@@ -159,7 +177,7 @@ export function Header({
               type="button"
               onClick={onSyncAll}
               disabled={syncProgress.running || inCooldown}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 syncProgress.running
                   ? 'cursor-wait bg-indigo-500/80 text-white'
                   : inCooldown
@@ -168,7 +186,7 @@ export function Header({
               }`}
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${syncProgress.running ? 'animate-spin' : ''}`}
+                className={`h-3.5 w-3.5 ${syncProgress.running ? 'animate-spin will-change-transform' : ''}`}
               />
               {syncProgress.running
                 ? `同步中 ${syncProgress.currentStep}/${syncProgress.totalSteps}`
@@ -186,7 +204,7 @@ export function Header({
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-100 dark:bg-indigo-950">
                 <div
-                  className="h-full rounded-full bg-indigo-600 transition-all duration-300 dark:bg-indigo-400"
+                  className="h-full rounded-full bg-indigo-600 transition-[width] duration-300 dark:bg-indigo-400"
                   style={{ width: `${Math.max(10, progressPercent)}%` }}
                 />
               </div>

@@ -1,10 +1,11 @@
 import { execFileSync, execSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const rootDir = resolve(import.meta.dirname, '..');
 const pkgPath = resolve(rootDir, 'package.json');
 const manifestPath = resolve(rootDir, 'public/manifest.json');
+const changelogPath = resolve(rootDir, 'CHANGELOG.md');
 const desktopComponents = new Map([
   ['macos', {
     manifest: 'desktop/macos/Info.plist',
@@ -59,10 +60,61 @@ function bumpVersion(current, mode) {
   );
 }
 
+function buildAutoChangelog(origText, targetTag) {
+  const heading = `## ${targetTag}`;
+  const lines = origText.split(/\r?\n/);
+  if (lines.includes(heading)) {
+    return { changed: false, nextText: origText, items: [] };
+  }
+
+  const previousTag = execFileSync('git', ['tag', '--merged', 'HEAD', '--sort=-version:refname'], {
+    cwd: rootDir,
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .map((t) => t.trim())
+    .find((t) => /^v\d+\.\d+\.\d+$/.test(t) && t !== targetTag);
+
+  const range = previousTag ? `${previousTag}..HEAD` : 'HEAD';
+  const commits = execFileSync(
+    'git',
+    ['log', '--no-merges', '--format=%s', range, '--', 'src', 'public'],
+    { cwd: rootDir, encoding: 'utf8' }
+  );
+  const items = [];
+  const seen = new Set();
+  for (const raw of commits.split('\n')) {
+    const subject = raw.trim();
+    if (!subject || /^chore(?:\(.*\))?: release\b/i.test(subject)) continue;
+    const cleaned = subject
+      .replace(/^(?:feat|fix|refactor|perf|style|docs|build|chore)(?:\([^)]+\))?!?:\s*/i, '')
+      .trim();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    items.push(`- ${cleaned}`);
+  }
+  if (items.length === 0) {
+    items.push('- 本次发布包含打包或发布流程调整。');
+  }
+
+  const section = `${heading}\n\n${items.join('\n')}`;
+  const trimmed = origText.trim();
+  let nextText;
+  if (!trimmed) {
+    nextText = `# 更新记录\n\n${section}\n`;
+  } else if (/^#\s+.*\r?\n/.test(origText)) {
+    nextText = origText.replace(/^(#\s+[^\r\n]+\r?\n)(?:\r?\n)*/, `$1\n${section}\n\n`);
+  } else {
+    nextText = `# 更新记录\n\n${section}\n\n${trimmed}\n`;
+  }
+  return { changed: true, nextText, items };
+}
+
 // 桌面端按各自清单发版，避免写入 Chrome 版本或标签。
 const args = process.argv.slice(2).filter((a) => a !== '--');
 if (args.includes('--all')) {
-  console.error('暂未支持 --all 联合发版。请使用 pnpm release、pnpm release macos 或 pnpm release agy。');
+  // TODO(TODO.md): 支持 --all 联合迭代发布，按「桌面端（macos/agy）→ Chrome」顺序自动编排。
+  console.error('暂未支持 --all 联合发版（已记入 TODO.md）。请使用 pnpm release、pnpm release macos 或 pnpm release agy。');
   process.exit(1);
 }
 const isDryRun = args.includes('--dry-run') || args.includes('-n');
@@ -139,36 +191,49 @@ if (desktopComponents.has(modeArg)) {
 
 const origPkgText = readFileSync(pkgPath, 'utf8');
 const origManifestText = readFileSync(manifestPath, 'utf8');
+const changelogExisted = existsSync(changelogPath);
+const origChangelogText = changelogExisted ? readFileSync(changelogPath, 'utf8') : '';
 const pkg = JSON.parse(origPkgText);
 const manifest = JSON.parse(origManifestText);
 
 const nextVersion = bumpVersion(pkg.version, modeArg);
 const tag = `v${nextVersion}`;
 const versionChanged = pkg.version !== nextVersion || manifest.version !== nextVersion;
+const autoChangelog = buildAutoChangelog(origChangelogText, tag);
+const filesToCommit = [
+  ...(versionChanged ? ['package.json', 'public/manifest.json'] : []),
+  ...(autoChangelog.changed ? ['CHANGELOG.md'] : []),
+];
 
 // 2. 检查工作区与标签状态
 const status = run('git status --porcelain').trim();
-const localTags = run('git tag -l')
-  .split('\n')
-  .map((t) => t.trim());
-const tagExists = localTags.includes(tag);
+const tagRef = `refs/tags/${tag}`;
+const git = (gitArgs) =>
+  execFileSync('git', gitArgs, { cwd: rootDir, encoding: 'utf8' }).trim();
+const tagExists = Boolean(git(['tag', '--list', tag]));
+const retryableTag = tagExists && modeArg === 'current' && filesToCommit.length === 0 &&
+  git(['rev-parse', `${tagRef}^{commit}`]) === git(['rev-parse', 'HEAD']);
 
 if (isDryRun) {
   console.log('🧪 [DRY RUN] 预演模式（不会修改文件、不会 commit、不会打标签或推送）');
   console.log(`   当前版本: ${pkg.version}`);
   console.log(`   目标版本: ${nextVersion}（模式: ${modeArg}）`);
-  console.log(`   目标标签: ${tag}${tagExists ? '  ⚠️ 本地已存在同名标签' : ''}`);
+  console.log(`   目标标签: ${tag}${retryableTag ? '（复用本地标签）' : tagExists ? '  ⚠️ 本地已存在同名标签' : ''}`);
   console.log(`   工作区状态: ${status ? '⚠️ 存在未提交改动' : '✅ 干净'}`);
   console.log('\n将按顺序执行：');
   if (versionChanged) {
     console.log(`   1. 更新 package.json 与 public/manifest.json 版本号 -> ${nextVersion}`);
   }
-  console.log('   2. 运行 pnpm package（类型检查 + 生产构建 + 生成 release/*.zip 与 SHA256SUMS.txt）');
-  if (versionChanged) {
-    console.log(`   3. git add package.json public/manifest.json && git commit -m "chore: release ${tag}"`);
+  if (autoChangelog.changed) {
+    console.log(`   2. 自动生成 CHANGELOG.md 的 ## ${tag} 条目：`);
+    for (const item of autoChangelog.items) console.log(`      ${item}`);
   }
-  console.log('   4. git push origin HEAD');
-  console.log(`   5. git tag -a "${tag}" -m "Release ${tag}" && git push origin "${tag}"\n`);
+  console.log('   3. 运行 pnpm package（类型检查 + 生产构建 + 生成 release/*.zip 与 SHA256SUMS.txt）');
+  if (filesToCommit.length > 0) {
+    console.log(`   4. git add ${filesToCommit.join(' ')} && git commit -m "chore: release ${tag}"`);
+  }
+  if (!retryableTag) console.log(`   5. git tag -a "${tag}" -m "Release ${tag}"`);
+  console.log(`   6. git push --atomic origin HEAD "${tagRef}"\n`);
   process.exit(0);
 }
 
@@ -178,13 +243,22 @@ if (status) {
   process.exit(1);
 }
 
-if (tagExists) {
+if (tagExists && !retryableTag) {
   console.error(`❌ 本地已存在标签 ${tag}，请更换版本递增方式或指定新版本号。`);
   process.exit(1);
 }
 
+let preparedFiles = false;
+let attemptedStaging = false;
+let committedRelease = false;
+
 try {
-  // 3. 更新 package.json 与 public/manifest.json 版本号
+  if (git(['ls-remote', '--refs', 'origin', tagRef])) {
+    throw new Error(`远端标签 ${tag} 已存在，请查看已有发布。`);
+  }
+
+  // 3. 更新版本号与自动生成的 CHANGELOG.md
+  preparedFiles = filesToCommit.length > 0;
   if (versionChanged) {
     pkg.version = nextVersion;
     manifest.version = nextVersion;
@@ -192,28 +266,52 @@ try {
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
     console.log(`==> 版本号已更新为 ${nextVersion}`);
   }
+  if (autoChangelog.changed) {
+    writeFileSync(changelogPath, autoChangelog.nextText, 'utf8');
+    console.log(`==> 已自动写入 CHANGELOG.md（## ${tag}）`);
+  }
 
-  // 4. 本地校验、构建并打包 ZIP（失败则回滚版本号）
+  // 4. 本地校验、构建并打包 ZIP（失败则回滚版本号与 CHANGELOG）
   console.log(`==> 正在校验并预打包 ${tag}...`);
   execSync('pnpm package', { cwd: rootDir, stdio: 'inherit' });
 
-  // 5. 提交版本号改动并推送当前分支 + 标签
-  if (versionChanged) {
-    execSync('git add package.json public/manifest.json', { cwd: rootDir, stdio: 'inherit' });
-    execSync(`git commit -m "chore: release ${tag}"`, { cwd: rootDir, stdio: 'inherit' });
+  // 5. 提交改动并推送当前分支 + 标签
+  if (filesToCommit.length > 0) {
+    attemptedStaging = true;
+    execFileSync('git', ['add', '--', ...filesToCommit], { cwd: rootDir, stdio: 'inherit' });
+    execFileSync('git', ['commit', '-m', `chore: release ${tag}`, '--', ...filesToCommit], {
+      cwd: rootDir,
+      stdio: 'inherit',
+    });
+    committedRelease = true;
   }
 
+  if (!retryableTag) {
+    git(['tag', '-a', tag, '-m', `Release ${tag}`]);
+  }
   console.log(`==> 推送代码与标签 ${tag} 到 origin...`);
-  execSync('git push origin HEAD', { cwd: rootDir, stdio: 'inherit' });
-  execSync(`git tag -a "${tag}" -m "Release ${tag}"`, { cwd: rootDir, stdio: 'inherit' });
-  execSync(`git push origin "${tag}"`, { cwd: rootDir, stdio: 'inherit' });
+  execFileSync('git', ['push', '--atomic', 'origin', 'HEAD', tagRef], {
+    cwd: rootDir, stdio: 'inherit',
+  });
 
   console.log(`\n🚀 已发布 ${tag}！GitHub Actions 正在自动构建并发布 GitHub Release：`);
   console.log('   查看构建进度：https://github.com/kirktools/google-ai-hub/actions');
   console.log('   查看正式版本：https://github.com/kirktools/google-ai-hub/releases\n');
-} catch {
-  writeFileSync(pkgPath, origPkgText, 'utf8');
-  writeFileSync(manifestPath, origManifestText, 'utf8');
-  console.error('\n❌ 发布中断，已回滚版本号文件。');
+} catch (error) {
+  console.error(`\n❌ 发布中断：${error.message}`);
+  if (committedRelease || (modeArg === 'current' && !preparedFiles)) {
+    console.error('本地发布提交和已创建的标签会保留。排查远端状态后，可运行 pnpm release current 重试。');
+  } else if (preparedFiles) {
+    if (attemptedStaging) git(['restore', '--staged', '--', ...filesToCommit]);
+    if (versionChanged) {
+      writeFileSync(pkgPath, origPkgText, 'utf8');
+      writeFileSync(manifestPath, origManifestText, 'utf8');
+    }
+    if (autoChangelog.changed) {
+      if (changelogExisted) writeFileSync(changelogPath, origChangelogText, 'utf8');
+      else if (existsSync(changelogPath)) unlinkSync(changelogPath);
+    }
+    console.error('已恢复发布前的版本号与 CHANGELOG 文件。');
+  }
   process.exit(1);
 }
