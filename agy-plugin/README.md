@@ -9,7 +9,7 @@
 1. 在 [官网的 AGY 版本下载入口](https://kirktools.github.io/google-ai-hub/#desktop-agy) 下载并解压 `google-ai-hub-agy-plugin.zip`。看板运行在支持 MCP Apps 的 Antigravity App 中，插件通过 `node` 启动，Antigravity App 可使用内置的 Node.js。
 2. 把直接包含 `plugin.json` 和 `mcp_config.json` 的整个目录放入 `~/.gemini/config/plugins/`。也可以用 `agy plugin install <解压目录>` 安装本地插件。
 3. 在 Antigravity App 左侧 **Plugins → Google AI Hub** 可打开全页看板。想边聊天边看时，先打开一条对话，点击右上角的 **侧面板（Side panel）** 按钮，再在面板顶部点 **＋ → Plugins → Google AI Hub**。安装后找不到入口时，退出并重新打开 Antigravity App。
-4. 要查看真实额度，先让 Chrome 扩展完成同步并开启「桌面共享」。在 macOS 可通过[菜单栏 App](https://kirktools.github.io/google-ai-hub/#desktop-macos)注册本地桥接；已经生成快照时，AGY 会直接读取，无需再次绑定。
+4. 已有 Chrome 快照时，AGY 会直接读取。首次配置时，先在 Chrome 扩展同步用量，再按[桌面共享安装指南](https://kirktools.github.io/google-ai-hub/install.md)绑定桥接、开启共享或发布快照。
 
 带有 `logo` 配置的插件在 Antigravity App 左侧「Plugins」列表和右侧面板标签都可显示 Google AI Hub 品牌图标。图标来自插件清单引用的 `assets/logo.svg`。
 

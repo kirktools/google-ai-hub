@@ -3,6 +3,7 @@ import AppKit
 
 @main
 struct GoogleAIHubMenuBarApp: App {
+    @NSApplicationDelegateAdaptor(ChromeBindingDelegate.self) private var chromeBinding
     @StateObject private var store = SnapshotStore()
     @StateObject private var updates = UpdateStore()
 
@@ -135,9 +136,11 @@ struct MenuBarContentView: View {
     @State private var showUpdates = false
     @State private var showBridgeSetup = false
     @State private var extensionIdInput = ""
+    @State private var registeredChromeExtensionID: String?
+    @State private var extensionIDToRemove: String?
+    @State private var showRemoveBindingConfirmation = false
     @State private var setupStatusMessage: String?
     @State private var setupIsError = false
-    @State private var isFindingChromeExtension = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -162,8 +165,6 @@ struct MenuBarContentView: View {
         }
         .task {
             await updates.check()
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            MacUpdateInstaller.cleanupStaleBackups(nextTo: Bundle.main.bundleURL)
         }
     }
 
@@ -281,7 +282,7 @@ struct MenuBarContentView: View {
                     .foregroundStyle(.secondary)
                 Text("尚未检测到本地共享快照")
                     .font(.system(size: 13, weight: .semibold))
-                Text("请在 Chrome 扩展「设置 → 桌面共享」中复制扩展 ID，点击下方「绑定 Chrome」完成注册并开启桌面共享。")
+                Text("在 Chrome 扩展的「桌面共享」里点「绑定到 Mac」，在 App 确认后回到 Chrome 开启共享。共享已开启时，点击「发布快照」。")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -338,20 +339,24 @@ struct MenuBarContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("绑定 Chrome 扩展")
                 .font(.system(size: 13, weight: .semibold))
-            Text("先自动查找，再点击「注册本地桥接」。回到 Chrome 扩展的设置，开启「桌面共享」。\n也可以从 Chrome 扩展的「设置 → 桌面共享」复制扩展 ID，粘贴到下方。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineSpacing(3)
 
-            HStack {
-                TextField("Chrome 扩展 ID", text: $extensionIdInput)
+            if let id = registeredChromeExtensionID {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("已注册扩展 ID")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(id)
+                        .font(.system(size: 11, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+            } else {
+                Text("从 Chrome 扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」，在 App 确认即完成注册。旧版扩展可复制 ID，在这里手动注册。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(3)
+                TextField("输入要注册的 Chrome 扩展 ID", text: $extensionIdInput)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 11, design: .monospaced))
-                Button(isFindingChromeExtension ? "查找中…" : "自动查找") {
-                    Task { await findChromeExtension() }
-                }
             }
-            .disabled(isFindingChromeExtension)
 
             if let msg = setupStatusMessage {
                 Text(msg)
@@ -367,17 +372,38 @@ struct MenuBarContentView: View {
 
                 Spacer()
 
-                Button("注册本地桥接") {
-                    registerNativeHost()
+                if let id = registeredChromeExtensionID {
+                    Button("移除绑定", role: .destructive) {
+                        extensionIDToRemove = id
+                        showRemoveBindingConfirmation = true
+                    }
+                    .buttonStyle(.bordered)
+                } else {
+                    Button("注册本地桥接") {
+                        registerNativeHost()
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(isFindingChromeExtension)
             }
 
             Spacer()
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            registeredChromeExtensionID = ChromeBridgeBinding.registeredID()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ChromeBridgeBinding.didChange)) { _ in
+            registeredChromeExtensionID = ChromeBridgeBinding.registeredID()
+            extensionIdInput = ""
+            setupStatusMessage = nil
+        }
+        .alert("移除 Chrome 绑定？", isPresented: $showRemoveBindingConfirmation, presenting: extensionIDToRemove) { id in
+            Button("取消", role: .cancel) {}
+            Button("移除绑定", role: .destructive) { removeNativeHostBinding(id) }
+        } message: { _ in
+            Text("移除后 Chrome 无法继续发布快照。macOS 和 AGY 仍可查看上次保存的用量。")
+        }
     }
 
     @ViewBuilder
@@ -419,81 +445,32 @@ struct MenuBarContentView: View {
         .padding(.vertical, 8)
     }
 
-    @MainActor
-    private func findChromeExtension() async {
-        isFindingChromeExtension = true
-        defer { isFindingChromeExtension = false }
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let chromeDirectory = appSupport.appendingPathComponent("Google/Chrome", isDirectory: true)
-        let candidates = await Task.detached(priority: .userInitiated) {
-            ChromeExtensionDiscovery.candidateIDs(in: chromeDirectory)
-        }.value
-
-        setupIsError = false
-        if candidates.count == 1, let id = candidates.first {
-            extensionIdInput = id
-            setupStatusMessage = "找到一个 Google AI Hub 扩展。确认后点击「注册本地桥接」。"
-        } else if candidates.isEmpty {
-            extensionIdInput = ""
-            setupStatusMessage = "未找到可识别的 Google AI Hub 扩展。请从你使用的 Chrome 扩展手动复制 ID。"
-        } else {
-            extensionIdInput = ""
-            setupStatusMessage = "找到多个不同的 Google AI Hub 扩展。请从你使用的那一个手动复制 ID。"
-        }
-    }
-
     private func registerNativeHost() {
-        let trimmed = extensionIdInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let validRegex = try? NSRegularExpression(pattern: "^[a-p]{32}$")
-        let range = NSRange(location: 0, length: trimmed.utf16.count)
-        guard validRegex?.firstMatch(in: trimmed, range: range) != nil else {
+        let id = extensionIdInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ChromeBridgeBinding.isValidID(id) else {
             setupIsError = true
             setupStatusMessage = "扩展 ID 格式无效：需为 32 位小写字母（a-p）"
             return
         }
-
-        let fm = FileManager.default
-        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let binDir = appSupport.appendingPathComponent("GoogleAIHub/bin", isDirectory: true)
-        let targetHost = binDir.appendingPathComponent("google-ai-hub-host")
-        let chromeNmhDir = appSupport.appendingPathComponent("Google/Chrome/NativeMessagingHosts", isDirectory: true)
-        let manifestURL = chromeNmhDir.appendingPathComponent("com.kirktools.google_ai_hub.json")
-
-        let bundledHost = Bundle.main.bundleURL
-            .appendingPathComponent("Contents/Helpers/google-ai-hub-host")
-
         do {
-            try fm.createDirectory(at: binDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try fm.createDirectory(at: chromeNmhDir, withIntermediateDirectories: true)
-
-            if fm.fileExists(atPath: bundledHost.path) {
-                if fm.fileExists(atPath: targetHost.path) {
-                    try fm.removeItem(at: targetHost)
-                }
-                try fm.copyItem(at: bundledHost, to: targetHost)
-                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: targetHost.path)
-            } else if !fm.isExecutableFile(atPath: targetHost.path) {
-                setupIsError = true
-                setupStatusMessage = "未找到内嵌宿主程序，请先运行 bridge/macos/install-macos.sh"
-                return
-            }
-
-            let manifest: [String: Any] = [
-                "name": "com.kirktools.google_ai_hub",
-                "description": "Google AI Hub local read-only desktop snapshot bridge",
-                "path": targetHost.path,
-                "type": "stdio",
-                "allowed_origins": ["chrome-extension://\(trimmed)/"]
-            ]
-            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: manifestURL, options: .atomic)
-            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: manifestURL.path)
-
+            try ChromeBridgeBinding.register(id)
             setupIsError = false
-            setupStatusMessage = "已注册桥接！请回到 Chrome 扩展设置开启「桌面共享」。"
+            setupStatusMessage = "已注册桥接。回到 Chrome 扩展开启「桌面共享」，已开启时可以直接发布快照。"
         } catch {
             setupIsError = true
             setupStatusMessage = "注册失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func removeNativeHostBinding(_ id: String) {
+        do {
+            try ChromeBridgeBinding.remove(id)
+            setupIsError = false
+            setupStatusMessage = "已移除 Chrome 绑定。"
+        } catch {
+            registeredChromeExtensionID = ChromeBridgeBinding.registeredID()
+            setupIsError = true
+            setupStatusMessage = "移除失败：\(error.localizedDescription)"
         }
     }
 }

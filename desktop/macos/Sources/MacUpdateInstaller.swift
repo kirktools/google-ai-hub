@@ -4,6 +4,9 @@ import Darwin
 import Foundation
 
 enum MacUpdateInstaller {
+    private static let backupPrefix = ".google-ai-hub-update-"
+    private static let cleanupArgument = "--cleanup-update-backup"
+
     private enum InstallError: LocalizedError {
         case invalidDownload, invalidChecksum, invalidApp, invalidLocation, couldNotLaunch, rollbackFailed(URL)
 
@@ -31,6 +34,7 @@ enum MacUpdateInstaller {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         config.allowsRunningApplicationSubstitution = false
+        config.arguments = [cleanupArgument, stagingDir.lastPathComponent]
         do {
             let running = try await NSWorkspace.shared.openApplication(at: location, configuration: config)
             guard running.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
@@ -76,7 +80,7 @@ enum MacUpdateInstaller {
         }
         try validateArchive(archive)
 
-        let stagingDir = parent.appendingPathComponent(".google-ai-hub-update-\(UUID().uuidString)", isDirectory: true)
+        let stagingDir = parent.appendingPathComponent(backupPrefix + UUID().uuidString, isDirectory: true)
         // 同目录暂存确保交换操作可原子完成，旧应用在启动新版前始终可恢复。
         do {
             try fm.createDirectory(at: stagingDir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -94,18 +98,14 @@ enum MacUpdateInstaller {
         }
     }
 
-    /// 新版正常启动后，清理同级目录遗留的 .google-ai-hub-update-* 旧版暂存备份
-    nonisolated static func cleanupStaleBackups(nextTo appURL: URL) {
-        let fm = FileManager.default
-        let parent = appURL.resolvingSymlinksInPath().deletingLastPathComponent()
-        guard let items = try? fm.contentsOfDirectory(
-            at: parent,
-            includingPropertiesForKeys: nil,
-            options: []
-        ) else { return }
-        for item in items where item.lastPathComponent.hasPrefix(".google-ai-hub-update-") {
-            try? fm.removeItem(at: item)
-        }
+    /// 只清理更新程序传给新进程的这一个备份，普通启动无需读取 App 所在目录。
+    nonisolated static func cleanupCompletedUpdate(at appURL: URL, arguments: [String]) {
+        guard arguments.count == 3, arguments[1] == cleanupArgument,
+              arguments[2].hasPrefix(backupPrefix),
+              let uuid = UUID(uuidString: String(arguments[2].dropFirst(backupPrefix.count))) else { return }
+        let backup = appURL.resolvingSymlinksInPath().deletingLastPathComponent()
+            .appendingPathComponent(backupPrefix + uuid.uuidString, isDirectory: true)
+        try? FileManager.default.removeItem(at: backup)
     }
 
     static func validateBundle(_ app: URL, version: String) throws {

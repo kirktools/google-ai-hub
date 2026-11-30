@@ -83,6 +83,9 @@ export function SettingsView({
       return '';
     }
   })();
+  const macBindingUrl = navigator.platform.startsWith('Mac') && /^[a-p]{32}$/.test(extensionId)
+    ? `google-ai-hub://bind?extensionId=${extensionId}`
+    : null;
 
   const bridgeStatusMeta: Record<
     DesktopBridgeStatus,
@@ -134,7 +137,7 @@ export function SettingsView({
           type: 'DESKTOP_BRIDGE_PUSH',
         } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
         if (res?.ok) {
-          showNotice('ok', '已开启桌面共享并写入最新本地只读快照');
+          showNotice('ok', '已开启桌面共享并发布本地快照');
         } else if (res?.error) {
           showNotice('err', res.error);
         }
@@ -149,7 +152,7 @@ export function SettingsView({
           lastError: undefined,
         });
         onStateReplaced(next);
-        showNotice('ok', '已关闭桌面共享并清理本地快照');
+        showNotice('ok', '已关闭桌面共享');
       }
     } finally {
       setBridgeBusy(false);
@@ -167,7 +170,7 @@ export function SettingsView({
         flashDone('ping_bridge');
         showNotice('ok', '本地桥接连接正常');
       } else {
-        showNotice('err', res?.error || '未检测到本地桥接，请先运行 macOS 安装脚本');
+        showNotice('err', res?.error || '检测本地桥接失败');
       }
     } catch {
       showNotice('err', '检测本地桥接失败');
@@ -177,18 +180,20 @@ export function SettingsView({
     }
   };
 
-  const handleTakeoverBridge = async () => {
+  const handlePublishBridge = async (forceTakeover = false) => {
     setBridgeBusy(true);
     try {
       const res = (await chrome.runtime.sendMessage({
         type: 'DESKTOP_BRIDGE_PUSH',
-        forceTakeover: true,
+        forceTakeover,
       } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
       if (res?.ok) {
-        showNotice('ok', '已接管为当前唯一发布配置并更新快照');
+        showNotice('ok', forceTakeover ? '已接管为当前唯一发布配置并更新快照' : '已更新本地快照');
       } else {
-        showNotice('err', res?.error || '接管发布配置失败');
+        showNotice('err', res?.error || '发布快照失败');
       }
+    } catch {
+      showNotice('err', '发布快照失败');
     } finally {
       setBridgeBusy(false);
     }
@@ -544,6 +549,12 @@ export function SettingsView({
           />
         </div>
 
+        {macBindingUrl && !state.settings.desktopShareEnabled && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            首次使用时，先点「绑定到 Mac」并在 App 中确认，再开启共享。
+          </p>
+        )}
+
         {state.desktopBridge.lastError && state.settings.desktopShareEnabled && (
           <p className="rounded-lg bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             {state.desktopBridge.lastError}
@@ -551,6 +562,15 @@ export function SettingsView({
         )}
 
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          {macBindingUrl && (
+            <a
+              href={macBindingUrl}
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-900/60 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+            >
+              <ExternalLink className="h-3 w-3" />
+              绑定到 Mac
+            </a>
+          )}
           {extensionId && (
             <button
               type="button"
@@ -613,12 +633,23 @@ export function SettingsView({
               <button
                 type="button"
                 disabled={bridgeBusy}
-                onClick={() => void handleTakeoverBridge()}
+                onClick={() => void handlePublishBridge(true)}
                 className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-rose-700 active:scale-[0.97] disabled:cursor-wait disabled:opacity-60"
               >
                 设为当前唯一发布配置
               </button>
             )}
+          {state.settings.desktopShareEnabled && state.desktopBridge.status !== 'conflict_other_profile' && (
+            <button
+              type="button"
+              disabled={bridgeBusy}
+              onClick={() => void handlePublishBridge()}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <Upload className="h-3 w-3" />
+              发布快照
+            </button>
+          )}
         </div>
       </section>
 

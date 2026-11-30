@@ -342,7 +342,7 @@ export async function sendToNativeHost(
     if (/not found|forbidden|exited|specified native messaging host/i.test(msg)) {
       return {
         status: 'host_missing',
-        error: '未检测到本地桥接宿主（或当前扩展 ID 尚未注册）',
+        error: '当前扩展无法连接本地桥接。macOS 用户可点击「绑定到 Mac」，在 App 中确认后再点「发布快照」。',
       };
     }
     return { status: 'error', error: msg };
