@@ -1,6 +1,27 @@
 {
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "google-ai-hub",
-  "logo": "assets/logo.svg",
+  "displayName": "Google AI Hub",
   "version": "0.2.0",
-  "description": "Google AI Hub 侧边栏与全局页 MCP App 插件（优先本机 agy CLI 实时额度 + Chrome 共享快照兜底 + 生命周期钩子呼吸提示）"
+  "description": "Google AI 订阅权益与额度汇总看板：优先通过本机 agy CLI 实时读取 Antigravity 额度，支持生命周期钩子运行态呼吸提示，并与 Chrome 共享快照合并展示全部 7 个平台。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Google AI Hub 额度看板",
+    "在侧边栏打开 Google AI Hub 查看剩余额度",
+    "打开 Google AI Hub 面板查看各平台用量"
+  ],
+  "author": {
+    "name": "kirktools",
+    "url": "https://github.com/kirktools"
+  },
+  "homepage": "https://kirktools.github.io/google-ai-hub/",
+  "repository": "https://github.com/kirktools/google-ai-hub",
+  "license": "MIT",
+  "keywords": [
+    "quota",
+    "usage",
+    "dashboard",
+    "google-ai",
+    "mcp-app"
+  ]
 }

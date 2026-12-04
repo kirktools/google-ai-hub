@@ -67,14 +67,14 @@
 
 ### 可选桌面看板
 
-Chrome 扩展负责采集和同步。下面两种看板都读取它生成的同一份本地快照，可按需安装。
+Chrome 扩展负责采集 Google One、AI Studio / Cloud 赠金、Flow、Colab、Gemini Apps、NotebookLM 等全部平台并生成本地快照。下面两种桌面看板都支持**优先通过本机 `agy usage --json` 实时读取 Antigravity 额度**（默认 30 分钟自动刷新，未安装/未登录时自动兜底 Chrome 快照），并配合 AGY 生命周期钩子提供**运行中呼吸提示**与对话结束异步刷新：
 
 | 看板 | 适用场景 | 下载与安装 |
 | :--- | :--- | :--- |
-| **macOS 菜单栏 App** | 随时看额度摘要，点击菜单栏图标查看完整看板 | [下载 DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS 安装说明](desktop/macos/README.md) |
-| **Antigravity（AGY）插件** | 在 Antigravity 的全页或会话侧边栏查看用量 | [下载 AGY 插件](https://kirktools.github.io/google-ai-hub/#desktop-agy) · [AGY 安装说明](agy-plugin/README.md) · [复制 AI 安装指令](https://kirktools.github.io/google-ai-hub/#agy-ai-install) |
+| **macOS 菜单栏 App** | 随时看额度摘要与 AGY 运行呼吸态，点击菜单栏图标查看完整看板 | [下载 DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS 安装说明](desktop/macos/README.md) |
+| **Antigravity（AGY）插件** | 在 Antigravity 的全页或会话侧边栏查看用量，内置生命周期钩子 | `agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin` · [AGY 安装说明](agy-plugin/README.md) |
 
-首次绑定或更换扩展时，从当前 Chrome 扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」。在 App 中确认即完成桥接注册，再回到同一个扩展开启共享。共享已开启时，点击「发布快照」。只用 AGY 时，在看板点「连接 Chrome」，在 macOS 弹窗输入并确认扩展 ID。两端共用同一份注册，后装的一端可以直接使用。用量刷新由 Chrome 扩展负责。
+首次绑定或更换 Chrome 扩展时，从当前 Chrome 扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」。在 macOS 菜单栏 App 中确认即完成桥接注册，再回到同一个扩展开启共享；共享已开启时，点击「发布快照」。AGY 插件开箱即看本机 Antigravity 额度与运行态呼吸提示，复用上述绑定后即可合并查看全部 7 个平台。
 
 ### 从源码构建（开发者）
 

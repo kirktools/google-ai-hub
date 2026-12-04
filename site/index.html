@@ -225,7 +225,7 @@
           </article>
           <article id="desktop-agy" class="card">
             <h3>Antigravity（AGY）插件</h3>
-            <p>在 Antigravity 的全页或会话侧边栏查看额度。把解压后的插件目录导入 Antigravity，首次使用可在看板里点「连接 Chrome」，已有绑定可直接复用。</p>
+            <p>在 Antigravity 的全页或会话侧边栏查看额度。支持 GitHub 一键安装，优先通过本机 <code>agy</code> CLI 读取 Antigravity 实时额度（30 分钟刷新 + 钩子呼吸提示），并与 Chrome 快照合并展示其余 6 个平台。</p>
             <figure class="companion-preview agy-preview" aria-label="Antigravity 看板轮播示例">
               <div class="agy-demo-window" data-view="full">
                 <div class="agy-demo-context">
@@ -276,11 +276,12 @@
             </figure>
             <p class="agy-open-hint">在对话中点击右上角「侧面板」，再选 <strong>＋ → Plugins → Google AI Hub</strong>。</p>
             <div class="card-links">
-              <a id="agy-release" class="text-link" href="https://github.com/kirktools/google-ai-hub/releases">AGY 版本下载</a>
+              <button id="agy-github-install" type="button" class="text-link inline-copy-btn" data-copy-prompt="agy-github-install-cmd" aria-live="polite">复制一键安装命令</button>
               <a class="text-link" href="https://github.com/kirktools/google-ai-hub/blob/master/agy-plugin/README.md">安装说明</a>
               <button id="agy-ai-install" type="button" class="text-link inline-copy-btn" data-copy-prompt="agy-install-instruction" aria-live="polite">复制 AI 安装指令</button>
             </div>
-            <pre id="agy-install-instruction" class="ai-prompt-code" hidden>请按 https://kirktools.github.io/google-ai-hub/install.md 的 Antigravity（AGY）章节帮我安装 Google AI Hub 插件。先检查现有 AGY 插件、Chrome 扩展和本地快照，已有安装和绑定就复用。按 https://kirktools.github.io/google-ai-hub/versions.json 的 agyPlugin 条目从 GitHub 下载，校验 SHA-256 后解压。首次手动安装时，把完整插件放到 ~/.gemini/config/plugins/google-ai-hub/，让 plugin.json 和 mcp_config.json 直接位于该目录下，然后退出并重新打开 Antigravity。只在缺少 Chrome 扩展时帮我安装它。完成后带我打开 AGY 的 Google AI Hub 看板；需要绑定时，指引我确认扩展 ID 并回 Chrome 开启桌面共享。不用安装 macOS 菜单栏 App。遇到需要我确认的系统或 Chrome 弹窗，请告诉我在哪点什么。最后确认 AGY 能看到真实用量。</pre>
+            <pre id="agy-github-install-cmd" class="ai-prompt-code" hidden>agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin</pre>
+            <pre id="agy-install-instruction" class="ai-prompt-code" hidden>请帮我用一行命令安装 Google AI Hub 的 Antigravity（AGY）插件：agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin。安装完成后提醒我重启 Antigravity App，并带我打开左侧 Plugins → Google AI Hub（或对话右上角侧面板 → ＋ → Plugins → Google AI Hub）确认能看到本机 agy 实时额度。</pre>
           </article>
         </div>
       </div>
@@ -501,8 +502,9 @@
         if (/^macos-v\d+\.\d+\.\d+$/.test(macosTag)) {
           document.getElementById('macos-release').href = releases + macosTag;
         }
-        if (/^agy-v\d+\.\d+\.\d+$/.test(agyTag)) {
-          document.getElementById('agy-release').href = releases + agyTag;
+        const agyEl = document.getElementById('agy-release');
+        if (agyEl && /^agy-v\d+\.\d+\.\d+$/.test(agyTag)) {
+          agyEl.href = releases + agyTag;
         }
       })
       .catch(() => { /* 保留 Release 列表链接 */ });

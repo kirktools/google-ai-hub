@@ -9,6 +9,11 @@
 
 打开后，点击屏幕右上方菜单栏中的 AI Hub 图标查看面板。作为菜单栏应用，它不会在 Dock 中常驻。
 
+## 本机 `agy` CLI 优先数据源与呼吸提示
+
+- **优先本机 `agy usage --json`**：菜单栏 App 默认优先通过受信任路径下的本机 `agy` CLI 读取 Antigravity 实时额度（每 30 分钟后台自动刷新一次，可在面板内开关或手动点「同步 agy」），其余 6 个平台继续合并显示 Chrome 扩展推送的本地快照。未安装 `agy`、未登录或查询失败时自动无缝兜底回 Chrome 快照；即使尚未绑定 Chrome 也可独立展示本机 Antigravity 额度。
+- **状态栏呼吸提示**：配合新版 AGY 插件的生命周期钩子（`PreInvocation` / `PostToolUse` / `Stop`），当 Antigravity 正在运行或消耗额度时，菜单栏左侧四芒星会平滑呼吸闪烁，面板内同步显示「AGY 运行中 / 消耗中」标识；对话结束后自动停止呼吸并在后台静默刷新一次额度。
+
 ## 源码本地构建（macOS 13+，仅需系统自带 Command Line Tools）
 
 ```bash

@@ -489,9 +489,9 @@
 
       function renderMissingSnapshot() {
         const message = {
-          unbound: '先点「连接 Chrome」完成绑定，再到 Chrome 扩展开启「桌面共享」。',
+          unbound: '先点「连接 Chrome」完成绑定，再到 Chrome 扩展开启「桌面共享」；或先点上方「同步 agy」直接查看本机 Antigravity 额度。',
           repair: '先点「修复绑定」，再回 Chrome 扩展开启「桌面共享」或点击「发布快照」。',
-          missing_host: '请先安装官网提供的 AGY 插件包，再绑定 Chrome 扩展。',
+          missing_host: '可直接点上方「同步 agy」查看本机 Antigravity 额度。如需合并同步其余 6 个平台，请先通过 macOS 菜单栏 App 完成一次 Chrome 桌面共享绑定。',
         }[chromeBindingState] ||
           '请先在 Chrome 扩展的「设置与备份 → 桌面共享」开启共享。已开启时，点击「发布快照」。回到这里点右上角重新读取。';
         rootEl.innerHTML = `<div class="card empty">${escapeHtml(message)}</div>`;
@@ -704,7 +704,7 @@
             bindingStatus.textContent = ({
               unbound: '首次使用请连接 Chrome 扩展。',
               busy: '请完成已打开的 macOS 绑定弹窗。',
-              missing_host: '当前插件包缺少 macOS 桥接程序，请安装官网发布包。',
+              missing_host: '当前可直接同步本机 agy 额度；如需同步其余 6 个平台，通过 macOS 菜单栏 App 完成一次 Chrome 绑定即可共用快照。',
             })[state.state] || state.message || '无法检查 Chrome 绑定。';
             btnBinding.textContent = '连接 Chrome';
           }

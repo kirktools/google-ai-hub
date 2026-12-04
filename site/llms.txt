@@ -1,10 +1,10 @@
 # Google AI Hub
 
-> 开源 Chrome Manifest V3 扩展，在本机汇总 Google AI 订阅权益、剩余额度和重置时间。macOS 菜单栏 App 与 Antigravity（AGY）插件是可选的只读看板。
+> 开源 Chrome Manifest V3 扩展，在本机汇总 Google AI 订阅权益、剩余额度和重置时间。macOS 菜单栏 App 与 Antigravity（AGY）插件是可选桌面看板，支持优先通过本机 `agy` CLI 实时读取 Antigravity 额度（30 分钟自动刷新 + 钩子呼吸提示），并与 Chrome 快照合并展示其余 6 个平台。
 
-Chrome 扩展是唯一采集端。它复用当前 Chrome 配置文件的 Google 登录态，覆盖 Google One、AI Studio / Cloud 赠金、Flow、Colab、Gemini、NotebookLM 和 Antigravity。支持识别当前套餐、手动同步、低频自动同步、卡片排序和手动校准。
+Chrome 扩展覆盖 Google One、AI Studio / Cloud 赠金、Flow、Colab、Gemini、NotebookLM 和 Antigravity，复用当前 Chrome 配置文件的 Google 登录态，支持识别当前套餐、手动同步、低频自动同步、卡片排序和手动校准。
 
-Chrome 扩展可以独立使用。启用「桌面共享」并注册本地桥接后，两种桌面看板共享同一份本地快照。快照仅包含展示所需的字段，不包含邮箱、账号标签、备注、Cookie、Token 或 API Key。桌面看板从快照显示用量，刷新数据由 Chrome 扩展完成。项目采用 MIT 协议，与 Google LLC 无关。
+Chrome 扩展可以独立使用。启用「桌面共享」并注册本地桥接后，两种桌面看板共享同一份本地快照（仅包含展示所需字段，不含邮箱、账号标签、备注、Cookie、Token 或 API Key）。AGY 插件支持通过 `agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin` 从 GitHub 一键安装，未绑定 Chrome 时也可独立展示本机 Antigravity 额度。项目采用 MIT 协议，与 Google LLC 无关。
 
 ### 能查看什么
 
@@ -16,7 +16,7 @@ Chrome 扩展可以独立使用。启用「桌面共享」并注册本地桥接�
 
 - **只在浏览器看**：安装 Chrome 扩展即可。Chrome 扩展负责读取当前登录配置下的 Google 页面，支持一键同步、定时同步、手动校准和本地备份。
 - **在 Mac 上随时看**：macOS 菜单栏 App 显示用量摘要，点击后展开完整看板。DMG 用于手动安装，ZIP 用于应用内更新。
-- **在 Antigravity 里看**：AGY 插件支持左侧 Plugins 菜单的全页看板，以及对话右上角「侧面板 → ＋ → Plugins → Google AI Hub」的右侧看板。两种视图都读同一份快照。
+- **在 Antigravity 里看**：AGY 插件支持 GitHub 一键安装（`agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin`），提供左侧 Plugins 菜单全页看板、右侧边栏看板与生命周期钩子运行态呼吸提示；默认优先通过本机 `agy` CLI 读取 Antigravity 额度，并合并 Chrome 快照。
 
 ### 常见问题
 
