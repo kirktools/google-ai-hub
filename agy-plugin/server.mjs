@@ -20,10 +20,19 @@ const APP_URI = 'ui://google-ai-hub/app.html';
 const UI_HTML_PATH = resolve(__dirname, 'ui/app.html');
 const runFile = promisify(execFile);
 const BRIDGE_EXECUTABLE = resolve(__dirname, 'bin/google-ai-hub-host');
+const GITHUB_PLUGIN_URL = 'https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin';
 let bridgeDialogOpen = false;
+let pluginUpdateRunning = false;
 const DEFAULT_MOCK = process.env.GOOGLE_AI_HUB_MOCK === '1';
-const pluginVersion = JSON.parse(readFileSync(resolve(__dirname, 'plugin.json'), 'utf8')).version;
-const checkPluginUpdate = createUpdateChecker(pluginVersion);
+const PLUGIN_MANIFEST_PATH = resolve(__dirname, 'plugin.json');
+function readPluginVersion() {
+  try {
+    return JSON.parse(readFileSync(PLUGIN_MANIFEST_PATH, 'utf8')).version || '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+const checkPluginUpdate = createUpdateChecker(readPluginVersion);
 
 function startBackgroundAgyTimer() {
   if (DEFAULT_MOCK) return;
@@ -85,6 +94,32 @@ async function openChromeBindingDialog() {
     return { state: 'error', message: '桥接窗口未完成。请检查 macOS 是否提示阻止打开，然后重试。' };
   } finally {
     bridgeDialogOpen = false;
+  }
+}
+
+async function installPluginUpdateViaAgy() {
+  if (pluginUpdateRunning) {
+    return { ok: false, code: 'busy', currentVersion: readPluginVersion() };
+  }
+  const agyPath = resolveTrustedAgyBinary();
+  if (!agyPath) {
+    return { ok: false, code: 'not_installed', currentVersion: readPluginVersion() };
+  }
+  pluginUpdateRunning = true;
+  try {
+    // 写死官方插件仓库地址与参数数组，不接受外部传参，无 shell 拼接
+    await runFile(agyPath, ['plugin', 'install', GITHUB_PLUGIN_URL], {
+      timeout: 60_000,
+      maxBuffer: 512 * 1024,
+      windowsHide: true,
+    });
+    writeDismissedVersion(undefined);
+    return { ok: true, code: 'updated', currentVersion: readPluginVersion() };
+  } catch (err) {
+    const code = err?.killed || err?.signal === 'SIGTERM' ? 'timeout' : 'exec_failed';
+    return { ok: false, code, currentVersion: readPluginVersion() };
+  } finally {
+    pluginUpdateRunning = false;
   }
 }
 
@@ -386,6 +421,12 @@ const TOOLS = [
     _meta: { ui: { visibility: ['app'] } },
   },
   {
+    name: 'install_plugin_update',
+    description: 'Install the latest Google AI Hub AGY plugin from the hardcoded official GitHub repository via trusted agy CLI.',
+    inputSchema: { type: 'object', additionalProperties: false },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
     name: 'open_google_ai_hub',
     description: 'Open the Google AI Hub quota dashboard panel (global page or side pane).',
     inputSchema: {
@@ -471,7 +512,7 @@ async function handleRequest(req) {
       result: {
         protocolVersion: '2024-11-05',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'google-ai-hub-agy-plugin', version: pluginVersion },
+        serverInfo: { name: 'google-ai-hub-agy-plugin', version: readPluginVersion() },
       },
     });
   }
@@ -513,7 +554,7 @@ async function handleRequest(req) {
         error: { code: -32602, message: `Unknown resource: ${params?.uri}` },
       });
     }
-    const html = readFileSync(UI_HTML_PATH, 'utf8').replace('__PLUGIN_VERSION__', () => JSON.stringify(pluginVersion));
+    const html = readFileSync(UI_HTML_PATH, 'utf8').replace('__PLUGIN_VERSION__', () => JSON.stringify(readPluginVersion()));
     return sendJsonRpc({
       jsonrpc: '2.0',
       id,
@@ -565,6 +606,17 @@ async function handleRequest(req) {
         jsonrpc: '2.0',
         id,
         result: { content: [{ type: 'text', text: JSON.stringify({ ok: true }) }] },
+      });
+    }
+
+    if (toolName === 'install_plugin_update') {
+      const payload = Object.keys(args).length
+        ? { ok: false, code: 'invalid_args', currentVersion: readPluginVersion() }
+        : await installPluginUpdateViaAgy();
+      return sendJsonRpc({
+        jsonrpc: '2.0',
+        id,
+        result: { content: [{ type: 'text', text: JSON.stringify(payload) }] },
       });
     }
 
