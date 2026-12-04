@@ -1,0 +1,30 @@
+{
+  "google-ai-hub-activity": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/activity-hook.mjs",
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/activity-hook.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/activity-hook.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

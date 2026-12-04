@@ -1,9 +1,18 @@
 import { execFile } from 'node:child_process';
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import {
+  getDataDir,
+  mergeSnapshotWithLocalAgy,
+  readAgyActivity,
+  readCachedAgyUsage,
+  readLocalAgyConfig,
+  resolveTrustedAgyBinary,
+  syncAgyUsage,
+  writeLocalAgyConfig,
+} from './agy-usage.mjs';
 import { createUpdateChecker } from './update-check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -16,16 +25,19 @@ const DEFAULT_MOCK = process.env.GOOGLE_AI_HUB_MOCK === '1';
 const pluginVersion = JSON.parse(readFileSync(resolve(__dirname, 'plugin.json'), 'utf8')).version;
 const checkPluginUpdate = createUpdateChecker(pluginVersion);
 
-function getDataDir() {
-  if (process.platform === 'win32') {
-    const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
-    return join(localAppData, 'GoogleAIHub');
-  }
-  if (process.platform === 'darwin') {
-    return join(homedir(), 'Library', 'Application Support', 'GoogleAIHub');
-  }
-  return join(homedir(), '.local', 'share', 'GoogleAIHub');
+function startBackgroundAgyTimer() {
+  if (DEFAULT_MOCK) return;
+  const tick = () => {
+    const config = readLocalAgyConfig();
+    if (!config.preferLocalAgyCli) return;
+    void syncAgyUsage({ reason: 'timer', force: false }).catch(() => {});
+  };
+  // 启动后延迟 2 秒异步检查一次，不阻塞 MCP 握手
+  setTimeout(tick, 2000).unref();
+  setInterval(tick, 60 * 1000).unref();
 }
+
+startBackgroundAgyTimer();
 
 function readChromeBinding() {
   if (process.platform !== 'darwin') return { state: 'unsupported' };
@@ -262,48 +274,90 @@ function readSnapshotResult(requestedMode) {
       state: 'loaded',
       snapshotPath: getSnapshotPath(),
       snapshot: buildMockSnapshot(),
+      localAgy: {
+        preferLocalAgyCli: true,
+        refreshIntervalMinutes: 30,
+        available: true,
+        lastFetchedAt: Date.now() - 2 * 60 * 1000,
+        lastAttemptAt: Date.now() - 2 * 60 * 1000,
+        lastErrorCode: null,
+        hasChromeSnapshot: true,
+        antigravitySource: 'agy_cli',
+      },
+      activity: { isRunning: false, activeCount: 0, updatedAt: null },
     };
   }
 
   const snapshotPath = getSnapshotPath();
-  if (!existsSync(snapshotPath)) {
-    return {
-      ok: true,
-      mode: 'live',
-      state: 'missing',
-      snapshotPath,
-      message: '尚未收到本地快照。请在 Chrome 扩展的「设置与备份 → 桌面共享」开启共享。已开启时，点击「发布快照」。',
-    };
+  const config = readLocalAgyConfig();
+  const agyRecord = readCachedAgyUsage();
+  const activity = readAgyActivity();
+  const agyAvailable = Boolean(resolveTrustedAgyBinary());
+
+  let chromeSnapshot = null;
+  let chromeCorrupted = false;
+
+  if (existsSync(snapshotPath)) {
+    try {
+      const raw = readFileSync(snapshotPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.schemaVersion === 1 && typeof parsed.platforms === 'object') {
+        chromeSnapshot = parsed;
+      } else {
+        chromeCorrupted = true;
+      }
+    } catch {
+      chromeCorrupted = true;
+    }
   }
 
-  try {
-    const raw = readFileSync(snapshotPath, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (!parsed || parsed.schemaVersion !== 1 || typeof parsed.platforms !== 'object') {
-      return {
-        ok: true,
-        mode: 'live',
-        state: 'corrupted',
-        snapshotPath,
-        message: '快照协议版本不兼容或格式异常，请在 Chrome 扩展中重新同步。',
-      };
-    }
+  const merged = mergeSnapshotWithLocalAgy(chromeSnapshot, agyRecord, config);
+  const localAgy = {
+    preferLocalAgyCli: config.preferLocalAgyCli,
+    refreshIntervalMinutes: config.refreshIntervalMinutes,
+    available: agyAvailable,
+    lastFetchedAt: agyRecord?.fetchedAt ?? null,
+    lastAttemptAt: agyRecord?.lastAttemptAt ?? null,
+    lastErrorCode: agyRecord?.lastErrorCode ?? null,
+    hasChromeSnapshot: Boolean(chromeSnapshot),
+    antigravitySource: merged?._meta?.antigravitySource ?? 'none',
+  };
+
+  if (merged) {
     return {
       ok: true,
       mode: 'live',
       state: 'loaded',
       snapshotPath,
-      snapshot: parsed,
+      snapshot: merged,
+      localAgy,
+      activity,
     };
-  } catch {
+  }
+
+  if (chromeCorrupted) {
     return {
       ok: true,
       mode: 'live',
       state: 'corrupted',
       snapshotPath,
       message: '快照文件读取或解析失败，请在 Chrome 扩展中重新同步。',
+      localAgy,
+      activity,
     };
   }
+
+  return {
+    ok: true,
+    mode: 'live',
+    state: 'missing',
+    snapshotPath,
+    message: agyAvailable && config.preferLocalAgyCli
+      ? '正在通过本机 agy CLI 获取 Antigravity 额度，也可连接 Chrome 扩展同步其余 6 个平台。'
+      : '尚未收到本地快照。请在 Chrome 扩展的「设置与备份 → 桌面共享」开启共享。已开启时，点击「发布快照」。',
+    localAgy,
+    activity,
+  };
 }
 
 const TOOLS = [
@@ -357,7 +411,7 @@ const TOOLS = [
   {
     name: 'read_desktop_snapshot',
     description:
-      'Read-only local snapshot reader for the Google AI Hub UI iframe. Never triggers Chrome collection.',
+      'Read-only local snapshot reader for the Google AI Hub UI iframe (merges cached local agy CLI quota when enabled). Never triggers Chrome collection.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -368,6 +422,35 @@ const TOOLS = [
       },
     },
     // 注意：visibility: ["app"] 仅为 UI 提示，不作为安全边界（AGY CLI 会忽略此字段）
+    _meta: {
+      ui: { visibility: ['app'] },
+    },
+  },
+  {
+    name: 'refresh_agy_usage',
+    description: 'Trigger a sanitized local `agy usage --json` refresh for the Google AI Hub UI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        force: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: { visibility: ['app'] },
+    },
+  },
+  {
+    name: 'set_local_agy_config',
+    description: 'Update local agy CLI preference (preferLocalAgyCli / refreshIntervalMinutes) for the Google AI Hub UI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        preferLocalAgyCli: { type: 'boolean' },
+        refreshIntervalMinutes: { type: 'number' },
+      },
+      additionalProperties: false,
+    },
     _meta: {
       ui: { visibility: ['app'] },
     },
@@ -508,6 +591,40 @@ async function handleRequest(req) {
         id,
         result: {
           content: [{ type: 'text', text: JSON.stringify(payload) }],
+        },
+      });
+    }
+
+    if (toolName === 'refresh_agy_usage') {
+      const res = await syncAgyUsage({ reason: 'manual', force: args.force === true });
+      const sanitized = {
+        ok: Boolean(res?.ok),
+        skipped: Boolean(res?.skipped),
+        code: typeof res?.code === 'string' ? res.code : 'unknown',
+      };
+      return sendJsonRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(sanitized) }],
+        },
+      });
+    }
+
+    if (toolName === 'set_local_agy_config') {
+      const next = writeLocalAgyConfig({
+        preferLocalAgyCli: typeof args.preferLocalAgyCli === 'boolean' ? args.preferLocalAgyCli : undefined,
+        refreshIntervalMinutes:
+          typeof args.refreshIntervalMinutes === 'number' ? args.refreshIntervalMinutes : undefined,
+      });
+      if (next.preferLocalAgyCli && !DEFAULT_MOCK) {
+        void syncAgyUsage({ reason: 'timer', force: false }).catch(() => {});
+      }
+      return sendJsonRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(next) }],
         },
       });
     }

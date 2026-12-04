@@ -254,6 +254,78 @@
         padding: 28px 16px;
         color: var(--muted);
       }
+      .activity-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 600;
+        background: rgba(16, 185, 129, 0.14);
+        color: #10b981;
+        white-space: nowrap;
+      }
+      .activity-pill[hidden] { display: none; }
+      .breath-dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: #10b981;
+        animation: breathe 1.6s ease-in-out infinite;
+      }
+      @keyframes breathe {
+        0%, 100% { opacity: 0.32; transform: scale(0.84); }
+        50% { opacity: 1; transform: scale(1.18); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .breath-dot { animation: none; }
+      }
+      .agy-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 4px;
+        padding: 6px 9px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        font-size: 11px;
+      }
+      .agy-bar label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        color: var(--text);
+        min-width: 0;
+      }
+      .agy-hint {
+        margin-top: 4px;
+        font-size: 10.5px;
+        color: var(--muted);
+        line-height: 1.4;
+      }
+      .agy-hint[hidden] { display: none; }
+      .source-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 10px;
+        color: var(--muted);
+        padding: 1px 6px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+      }
+      .foot-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
     </style>
   </head>
   <body>
@@ -279,6 +351,7 @@
           </svg>
           <span class="title">Google AI Hub</span>
           <span id="plan-pill" class="pill">加载中…</span>
+          <span id="activity-pill" class="activity-pill" hidden><span class="breath-dot"></span>AGY 运行中</span>
           <button id="btn-update-pill" class="update-pill" type="button" hidden>↑ 新版</button>
         </div>
         <button id="btn-reload" class="icon-btn" type="button" title="重新读取本地快照" aria-label="重新读取本地快照">
@@ -298,6 +371,14 @@
           <button id="btn-binding" class="link-btn" type="button">连接 Chrome</button>
         </div>
       </section>
+      <section id="agy-panel" class="agy-bar">
+        <label>
+          <input id="chk-local-agy" type="checkbox" checked />
+          <span id="agy-toggle-label">优先本机 agy CLI（30 分钟 / Stop 钩子）</span>
+        </label>
+        <button id="btn-sync-agy" class="link-btn" type="button">同步 agy</button>
+      </section>
+      <div id="agy-hint" class="agy-hint" hidden></div>
       <section id="update-panel" class="update-panel" hidden>
         <div class="update-panel-head">
           <p id="update-status" aria-live="polite"></p>
@@ -335,7 +416,14 @@
       const bindingPanel = document.getElementById('binding-panel');
       const bindingStatus = document.getElementById('binding-status');
       const btnBinding = document.getElementById('btn-binding');
+      const activityPillEl = document.getElementById('activity-pill');
+      const chkLocalAgy = document.getElementById('chk-local-agy');
+      const agyToggleLabel = document.getElementById('agy-toggle-label');
+      const btnSyncAgy = document.getElementById('btn-sync-agy');
+      const agyHintEl = document.getElementById('agy-hint');
       let bindingBusy = false;
+      let agySyncBusy = false;
+      let isAgyRunning = false;
       let chromeBindingState;
       let snapshotMissing = false;
 
@@ -409,11 +497,65 @@
         rootEl.innerHTML = `<div class="card empty">${escapeHtml(message)}</div>`;
       }
 
+      function updateAgyControls(data) {
+        const localAgy = data?.localAgy;
+        const activity = data?.activity;
+        isAgyRunning = Boolean(activity?.isRunning);
+        activityPillEl.hidden = !isAgyRunning;
+        if (isAgyRunning) {
+          const count = activity?.activeCount > 1 ? ` (${activity.activeCount})` : '';
+          activityPillEl.innerHTML = `<span class="breath-dot"></span>AGY 运行中${count}`;
+        }
+
+        if (!localAgy) {
+          agyHintEl.hidden = true;
+          return;
+        }
+
+        chkLocalAgy.checked = Boolean(localAgy.preferLocalAgyCli);
+        const mins = localAgy.refreshIntervalMinutes || 30;
+        agyToggleLabel.textContent = `优先本机 agy CLI（${mins} 分钟 / Stop 钩子）`;
+        btnSyncAgy.disabled = agySyncBusy || !localAgy.available;
+
+        const hints = [];
+        if (localAgy.preferLocalAgyCli) {
+          if (!localAgy.available) {
+            hints.push('未检测到受信任路径下的本机 agy CLI，已自动使用 Chrome 快照兜底。');
+          } else if (localAgy.antigravitySource === 'agy_cli') {
+            if (!localAgy.hasChromeSnapshot) {
+              hints.push('当前仅展示本机 Antigravity 额度；连接 Chrome 扩展可同步其余 6 个平台。');
+            } else {
+              hints.push('Antigravity 卡片优先取自本机 agy CLI；若与 Chrome 登录账号不同请留意区分。');
+            }
+          } else if (localAgy.antigravitySource === 'chrome_fallback') {
+            const reasonMap = {
+              not_installed: '未检测到本机 agy CLI',
+              auth_required: '本机 agy 未登录或登录已过期（请先运行 agy 登录）',
+              timeout: '本机 agy 查询超时',
+              exec_failed: '本机 agy 查询失败（请确认已登录）',
+              parse_failed: '本机 agy 输出格式暂不可解析',
+            };
+            const reason = reasonMap[localAgy.lastErrorCode] || '本机 agy 尚未完成首次同步';
+            hints.push(`${reason}，当前显示 Chrome 快照兜底。`);
+          } else if (!localAgy.hasChromeSnapshot && localAgy.lastErrorCode) {
+            const reasonMap = {
+              auth_required: '本机 agy 未登录或登录已过期，请先运行 agy 登录，或连接 Chrome 扩展同步。',
+              timeout: '本机 agy 查询超时，请稍后重试或连接 Chrome 扩展。',
+              exec_failed: '本机 agy 查询失败，请确认已登录 agy 或连接 Chrome 扩展。',
+            };
+            if (reasonMap[localAgy.lastErrorCode]) hints.push(reasonMap[localAgy.lastErrorCode]);
+          }
+        }
+        agyHintEl.textContent = hints.join(' ');
+        agyHintEl.hidden = hints.length === 0;
+      }
+
       function renderPayload(data) {
+        updateAgyControls(data);
         snapshotMissing = data?.state === 'missing';
         if (!data || data.state !== 'loaded' || !data.snapshot) {
           planPillEl.textContent = snapshotMissing && chromeBindingState === 'registered' ? '等待 Chrome 发布' : '未连接快照';
-          updatedSubEl.textContent = '本地只读快照';
+          updatedSubEl.textContent = data?.localAgy?.preferLocalAgyCli ? '本机 agy CLI / 本地快照' : '本地只读快照';
           if (snapshotMissing) renderMissingSnapshot();
           else rootEl.innerHTML = `<div class="card empty">${escapeHtml(data?.message || '尚未读取到本地快照')}</div>`;
           return;
@@ -422,7 +564,13 @@
         const snap = data.snapshot;
         const isRem = snap.progressBarMode !== 'used';
         planPillEl.textContent = snap.plan?.name || 'Google AI';
-        updatedSubEl.textContent = `快照更新：${formatRel(snap.exportedAt)}（只读）`;
+        const agySource = data?.localAgy?.antigravitySource;
+        const hasChrome = data?.localAgy?.hasChromeSnapshot !== false;
+        updatedSubEl.textContent = !hasChrome && agySource === 'agy_cli'
+          ? `本机 agy 更新：${formatRel(snap.exportedAt)}`
+          : agySource === 'agy_cli'
+            ? `Chrome 快照：${formatRel(snap.exportedAt)} · AGY 取自本机 CLI`
+            : `快照更新：${formatRel(snap.exportedAt)}（只读）`;
 
         const cardsHtml = (snap.cardOrder || []).map((id) => {
           const p = snap.platforms?.[id];
@@ -504,15 +652,24 @@
           const timeLine = p.isCached
             ? `上次成功：${formatRel(p.lastSuccessAt)}（缓存）`
             : `更新：${formatRel(p.lastSuccessAt)}`;
+          const sourceTagHtml = p.sourceLabel
+            ? `<span class="source-tag">${escapeHtml(p.sourceLabel)}</span>`
+            : '';
+          const runningInlineHtml = id === 'antigravity' && isAgyRunning
+            ? `<span class="activity-pill" style="margin-left:6px"><span class="breath-dot"></span>消耗中</span>`
+            : '';
 
           return `
             <section class="card">
               <div class="card-head">
-                <span class="card-title">${escapeHtml(p.title)}</span>
+                <span class="card-title">${escapeHtml(p.title)}${runningInlineHtml}</span>
                 <span class="badge ${badgeClass}">${badgeText}</span>
               </div>
               ${groupsHtml}
-              <div class="foot">${timeLine}</div>
+              <div class="foot-row">
+                <div class="foot">${timeLine}</div>
+                ${sourceTagHtml}
+              </div>
             </section>
           `;
         });
@@ -669,6 +826,49 @@
         await loadSnapshot();
       });
 
+      chkLocalAgy.addEventListener('change', async () => {
+        const enabled = chkLocalAgy.checked;
+        try {
+          await callHost('tools/call', {
+            name: 'set_local_agy_config',
+            arguments: { preferLocalAgyCli: enabled },
+          });
+          await loadSnapshot();
+        } catch {
+          chkLocalAgy.checked = !enabled;
+        }
+      });
+
+      btnSyncAgy.addEventListener('click', async () => {
+        if (agySyncBusy) return;
+        agySyncBusy = true;
+        btnSyncAgy.disabled = true;
+        btnSyncAgy.textContent = '同步中…';
+        try {
+          const result = await callHost(
+            'tools/call',
+            { name: 'refresh_agy_usage', arguments: { force: true } },
+            35000
+          );
+          const parsed = JSON.parse(result?.content?.[0]?.text || '{}');
+          if (parsed.code === 'busy') {
+            agyHintEl.textContent = '本机 agy 正在同步中，请稍候。';
+            agyHintEl.hidden = false;
+          } else if (parsed.code === 'not_installed') {
+            agyHintEl.textContent = '未检测到受信任路径下的本机 agy CLI。';
+            agyHintEl.hidden = false;
+          }
+          await loadSnapshot();
+        } catch {
+          agyHintEl.textContent = '本机 agy 同步超时或失败，保留上次缓存/Chrome 兜底。';
+          agyHintEl.hidden = false;
+        } finally {
+          agySyncBusy = false;
+          btnSyncAgy.disabled = false;
+          btnSyncAgy.textContent = '同步 agy';
+        }
+      });
+
       btnReload.addEventListener('click', () => {
         void refreshBinding();
         btnReload.classList.add('spinning');
@@ -677,12 +877,16 @@
         });
       });
 
-      // 可见时低频自动重读（30 秒）；隐藏时完全暂停
+      // 可见时低频自动重读（空闲 30 秒，AGY 运行中 5 秒以更快同步呼吸态）；隐藏时完全暂停
+      let lastPollAt = Date.now();
       setInterval(() => {
-        if (document.visibilityState === 'visible') {
+        if (document.visibilityState !== 'visible') return;
+        const intervalMs = isAgyRunning ? 5000 : 30000;
+        if (Date.now() - lastPollAt >= intervalMs) {
+          lastPollAt = Date.now();
           void loadSnapshot();
         }
-      }, 30000);
+      }, 2500);
 
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {

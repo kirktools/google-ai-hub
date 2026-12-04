@@ -21,7 +21,7 @@ struct SnapshotPlan: Decodable {
     let daysUntilReset: Int?
 }
 
-struct SnapshotPlatform: Decodable, Identifiable {
+struct SnapshotPlatform: Codable, Identifiable {
     let id: String
     let title: String
     let status: String
@@ -30,15 +30,17 @@ struct SnapshotPlatform: Decodable, Identifiable {
     let lastAttemptAt: Double?
     let summaryText: String
     let groups: [SnapshotQuotaGroup]
+    var source: String? = nil
+    var sourceLabel: String? = nil
 }
 
-struct SnapshotQuotaGroup: Decodable {
+struct SnapshotQuotaGroup: Codable {
     let title: String
     let bars: [SnapshotBar]
     let resetText: String?
 }
 
-struct SnapshotBar: Decodable {
+struct SnapshotBar: Codable {
     let key: String
     let label: String
     let usedPercent: Int
@@ -56,6 +58,17 @@ enum SnapshotLoadState {
 final class SnapshotStore: ObservableObject {
     @Published var loadState: SnapshotLoadState = .missing
     @Published var lastReloadedAt: Date?
+    @Published var preferLocalAgyCli: Bool = true
+    @Published var refreshIntervalMinutes: Int = AgyLocalService.defaultRefreshMinutes
+    @Published var agyAvailable: Bool = false
+    @Published var isAgySyncing: Bool = false
+    @Published var agyLastErrorCode: String? = nil
+    @Published var agyLastFetchedAt: Double? = nil
+    @Published var hasChromeSnapshot: Bool = false
+    @Published var antigravitySource: String = "none"
+    @Published var isAgyRunning: Bool = false
+    @Published var agyActiveCount: Int = 0
+    @Published var breathePhase: Double = 1.0
 
     let snapshotDirURL: URL
     let snapshotFileURL: URL
@@ -63,7 +76,11 @@ final class SnapshotStore: ObservableObject {
     private var dirFD: Int32 = -1
     private var dirSource: DispatchSourceFileSystemObject?
     private var debounceWorkItem: DispatchWorkItem?
+    private var periodicTimer: Timer?
+    private var breatheTimer: Timer?
+    private var breatheStep: Double = 0
     private let watchQueue = DispatchQueue(label: "com.kirktools.google-ai-hub.snapshot-watch")
+    private let agyQueue = DispatchQueue(label: "com.kirktools.google-ai-hub.agy-sync", qos: .utility)
 
     init() {
         if let customPath = ProcessInfo.processInfo.environment["GOOGLE_AI_HUB_SNAPSHOT_PATH"],
@@ -82,6 +99,7 @@ final class SnapshotStore: ObservableObject {
         syncBundledNativeHostIfInstalled()
         reloadNow()
         startWatchingParentDirectory()
+        startPeriodicScheduler()
     }
 
     /// 若用户之前已注册过本地桥接宿主，App 升级启动时自动将包内新版宿主原子同步过去
@@ -112,6 +130,8 @@ final class SnapshotStore: ObservableObject {
 
     deinit {
         stopWatching()
+        periodicTimer?.invalidate()
+        breatheTimer?.invalidate()
     }
 
     private func ensureDirExists() {
@@ -173,28 +193,217 @@ final class SnapshotStore: ObservableObject {
         watchQueue.asyncAfter(deadline: .now() + 0.15, execute: item)
     }
 
+    private func startPeriodicScheduler() {
+        periodicTimer?.invalidate()
+        // 启动 2 秒后检查是否需要首次/过期刷新
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            self?.triggerTimerSyncIfDue()
+        }
+        periodicTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
+            self?.refreshActivityStateOnly()
+            self?.triggerTimerSyncIfDue()
+        }
+    }
+
+    private func triggerTimerSyncIfDue() {
+        let config = AgyLocalService.readConfig(in: snapshotDirURL)
+        guard config.preferLocalAgyCli else { return }
+        let cached = AgyLocalService.readCachedUsage(in: snapshotDirURL)
+        let nowMs = Date().timeIntervalSince1970 * 1000.0
+        let intervalMs = Double(config.refreshIntervalMinutes) * 60.0 * 1000.0
+        if let lastAttempt = cached?.lastAttemptAt, (nowMs - lastAttempt) < intervalMs {
+            return
+        }
+        refreshAgyUsageNow(reason: .timer, force: false)
+    }
+
+    func setPreferLocalAgyCli(_ enabled: Bool) {
+        var config = AgyLocalService.readConfig(in: snapshotDirURL)
+        config.preferLocalAgyCli = enabled
+        AgyLocalService.writeConfig(config, in: snapshotDirURL)
+        reloadNow()
+        if enabled {
+            triggerTimerSyncIfDue()
+        }
+    }
+
+    func refreshAgyUsageNow(reason: AgySyncReason = .manual, force: Bool = true) {
+        guard !isAgySyncing else { return }
+        isAgySyncing = true
+        let dir = snapshotDirURL
+        agyQueue.async { [weak self] in
+            let outcome = AgyLocalService.syncUsage(in: dir, reason: reason, force: force)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isAgySyncing = false
+                if !outcome.ok && !outcome.skipped {
+                    self.agyLastErrorCode = outcome.code
+                }
+                self.reloadNow()
+            }
+        }
+    }
+
+    private func refreshActivityStateOnly() {
+        let activity = AgyLocalService.readActivity(in: snapshotDirURL)
+        updateRunningState(isRunning: activity.isRunning, activeCount: activity.activeCount)
+    }
+
+    private func updateRunningState(isRunning: Bool, activeCount: Int) {
+        self.agyActiveCount = activeCount
+        if self.isAgyRunning != isRunning {
+            self.isAgyRunning = isRunning
+            if isRunning {
+                startBreathingTimer()
+            } else {
+                stopBreathingTimer()
+            }
+        }
+    }
+
+    private func startBreathingTimer() {
+        guard breatheTimer == nil else { return }
+        breatheStep = 0
+        breatheTimer = Timer.scheduledTimer(withTimeInterval: 0.14, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.breatheStep += 0.24
+            // 平滑呼吸波：0.30 ~ 1.00
+            let wave = (sin(self.breatheStep) + 1.0) * 0.5
+            self.breathePhase = 0.30 + wave * 0.70
+        }
+    }
+
+    private func stopBreathingTimer() {
+        breatheTimer?.invalidate()
+        breatheTimer = nil
+        breathePhase = 1.0
+    }
+
     func reloadNow() {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: snapshotFileURL.path) else {
-            loadState = .missing
+        let config = AgyLocalService.readConfig(in: snapshotDirURL)
+        let agyRecord = AgyLocalService.readCachedUsage(in: snapshotDirURL)
+        let activity = AgyLocalService.readActivity(in: snapshotDirURL)
+
+        preferLocalAgyCli = config.preferLocalAgyCli
+        refreshIntervalMinutes = config.refreshIntervalMinutes
+        agyAvailable = AgyLocalService.resolveTrustedAgyBinary() != nil
+        agyLastFetchedAt = agyRecord?.fetchedAt
+        agyLastErrorCode = agyRecord?.lastErrorCode
+        updateRunningState(isRunning: activity.isRunning, activeCount: activity.activeCount)
+
+        var chromeSnapshot: DesktopSnapshot? = nil
+        var chromeCorruptedMessage: String? = nil
+
+        if fm.fileExists(atPath: snapshotFileURL.path) {
+            do {
+                let data = try Data(contentsOf: snapshotFileURL)
+                let decoded = try JSONDecoder().decode(DesktopSnapshot.self, from: data)
+                if decoded.schemaVersion == 1 {
+                    chromeSnapshot = decoded
+                } else {
+                    chromeCorruptedMessage = "不支持的快照协议版本 v\(decoded.schemaVersion)，请更新菜单栏应用"
+                }
+            } catch {
+                chromeCorruptedMessage = "快照文件读取或解析失败，请在 Chrome 扩展中重新同步"
+            }
+        }
+
+        hasChromeSnapshot = chromeSnapshot != nil
+        let agyPlatform = config.preferLocalAgyCli ? agyRecord?.platform : nil
+
+        if let chrome = chromeSnapshot {
+            var platforms = chrome.platforms
+            var sourceKind = platforms["antigravity"] != nil ? "chrome" : "none"
+
+            if var existingAg = platforms["antigravity"], existingAg.sourceLabel == nil {
+                existingAg.source = "chrome"
+                existingAg.sourceLabel = "Chrome 快照"
+                platforms["antigravity"] = existingAg
+            }
+
+            if var localAg = agyPlatform {
+                let isStaleErr = (agyRecord?.lastErrorCode != nil)
+                let chromeAg = platforms["antigravity"]
+                let chromeSyncedFresh = chromeAg != nil
+                    && chromeAg?.status == "synced"
+                    && (chromeAg?.lastSuccessAt ?? 0) > (agyRecord?.fetchedAt ?? 0)
+                let shouldFallbackToChrome = chromeAg != nil
+                    && (agyRecord?.lastErrorCode == "not_installed" || (isStaleErr && chromeSyncedFresh))
+
+                if shouldFallbackToChrome, var fallbackAg = chromeAg {
+                    fallbackAg.source = "chrome_fallback"
+                    fallbackAg.sourceLabel = "Chrome 快照（agy 兜底）"
+                    platforms["antigravity"] = fallbackAg
+                    sourceKind = "chrome_fallback"
+                } else {
+                    localAg = SnapshotPlatform(
+                        id: localAg.id,
+                        title: localAg.title,
+                        status: localAg.status,
+                        isCached: isStaleErr,
+                        lastSuccessAt: localAg.lastSuccessAt,
+                        lastAttemptAt: localAg.lastAttemptAt,
+                        summaryText: localAg.summaryText,
+                        groups: localAg.groups,
+                        source: "agy_cli",
+                        sourceLabel: isStaleErr ? "本机 agy CLI（缓存）" : "本机 agy CLI"
+                    )
+                    platforms["antigravity"] = localAg
+                    sourceKind = "agy_cli"
+                }
+            } else if config.preferLocalAgyCli, var fallbackAg = platforms["antigravity"] {
+                fallbackAg.source = "chrome_fallback"
+                fallbackAg.sourceLabel = "Chrome 快照（agy 兜底）"
+                platforms["antigravity"] = fallbackAg
+                sourceKind = "chrome_fallback"
+            }
+
+            var order = chrome.cardOrder
+            if platforms["antigravity"] != nil && !order.contains("antigravity") {
+                order.insert("antigravity", at: 0)
+            }
+
+            let merged = DesktopSnapshot(
+                schemaVersion: chrome.schemaVersion,
+                publisherId: chrome.publisherId,
+                exportedAt: chrome.exportedAt,
+                plan: chrome.plan,
+                progressBarMode: chrome.progressBarMode,
+                showUsagePace: chrome.showUsagePace,
+                cardOrder: order,
+                platforms: platforms
+            )
+            antigravitySource = sourceKind
+            loadState = .loaded(merged)
             lastReloadedAt = Date()
             return
         }
 
-        do {
-            let data = try Data(contentsOf: snapshotFileURL)
-            let decoded = try JSONDecoder().decode(DesktopSnapshot.self, from: data)
-            guard decoded.schemaVersion == 1 else {
-                loadState = .corrupted("不支持的快照协议版本 v\(decoded.schemaVersion)，请更新菜单栏应用")
-                lastReloadedAt = Date()
-                return
-            }
-            loadState = .loaded(decoded)
+        if let localAg = agyPlatform {
+            let synthetic = DesktopSnapshot(
+                schemaVersion: 1,
+                publisherId: "local-agy-cli",
+                exportedAt: agyRecord?.fetchedAt ?? (Date().timeIntervalSince1970 * 1000.0),
+                plan: SnapshotPlan(id: "unknown", name: "仅本机 Antigravity", source: "agy_cli", resetDay: nil, daysUntilReset: nil),
+                progressBarMode: "remaining",
+                showUsagePace: true,
+                cardOrder: ["antigravity"],
+                platforms: ["antigravity": localAg]
+            )
+            antigravitySource = "agy_cli"
+            loadState = .loaded(synthetic)
             lastReloadedAt = Date()
-        } catch {
-            loadState = .corrupted("快照文件读取或解析失败，请在 Chrome 扩展中重新同步")
-            lastReloadedAt = Date()
+            return
         }
+
+        antigravitySource = "none"
+        if let errMsg = chromeCorruptedMessage {
+            loadState = .corrupted(errMsg)
+        } else {
+            loadState = .missing
+        }
+        lastReloadedAt = Date()
     }
 
     /// 返回菜单栏双长条显示所需的百分比（上：5 小时窗口，下：每周限额）

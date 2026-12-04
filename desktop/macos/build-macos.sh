@@ -34,6 +34,7 @@ for arch in arm64 x86_64; do
     -framework SwiftUI \
     -framework AppKit \
     "${SCRIPT_DIR}/Sources/SnapshotStore.swift" \
+    "${SCRIPT_DIR}/Sources/AgyLocalService.swift" \
     "${SCRIPT_DIR}/Sources/UpdateStore.swift" \
     "${SCRIPT_DIR}/Sources/MacUpdateInstaller.swift" \
     "${ROOT_DIR}/bridge/macos/ChromeBridgeRegistration.swift" \

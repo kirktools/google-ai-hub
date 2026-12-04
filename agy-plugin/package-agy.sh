@@ -8,7 +8,7 @@ ZIP_OUT="${BUILD_DIR}/google-ai-hub-agy-plugin.zip"
 rm -rf "${BUILD_DIR}"
 mkdir -p "${BUILD_DIR}"
 
-(cd "${SCRIPT_DIR}" && zip -r -X -q "${ZIP_OUT}" plugin.json mcp_config.json server.mjs update-check.mjs ui/app.html assets/logo.svg README.md)
+(cd "${SCRIPT_DIR}" && zip -r -X -q "${ZIP_OUT}" plugin.json mcp_config.json hooks.json server.mjs agy-usage.mjs update-check.mjs hooks/activity-hook.mjs hooks/sync-worker.mjs ui/app.html assets/logo.svg README.md)
 if [[ "$(uname -s)" == "Darwin" ]]; then
   BRIDGE_DIR="${SCRIPT_DIR}/../bridge/macos"
   bash "${BRIDGE_DIR}/build-host.sh"

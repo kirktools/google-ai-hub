@@ -2,5 +2,5 @@
   "name": "google-ai-hub",
   "logo": "assets/logo.svg",
   "version": "0.1.1",
-  "description": "Google AI Hub 只读侧边栏与全局页 MCP App 插件（读取本地共享快照）"
+  "description": "Google AI Hub 侧边栏与全局页 MCP App 插件（优先本机 agy CLI 实时额度 + Chrome 共享快照兜底 + 生命周期钩子呼吸提示）"
 }

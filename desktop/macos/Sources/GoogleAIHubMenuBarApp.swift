@@ -17,12 +17,15 @@ struct GoogleAIHubMenuBarApp: App {
                     bottomPercent: dual.bottomPercent,
                     topWarn: dual.topWarn,
                     bottomWarn: dual.bottomWarn,
-                    isRemaining: dual.isRemaining
+                    isRemaining: dual.isRemaining,
+                    isRunning: store.isAgyRunning,
+                    breatheAlpha: CGFloat(store.breathePhase)
                 ))
-                .accessibilityLabel("Google AI Hub 用量")
+                .accessibilityLabel(store.isAgyRunning ? "Google AI Hub 用量（AGY 运行中）" : "Google AI Hub 用量")
             } else {
                 HStack(spacing: 4) {
                     Image(systemName: "sparkles")
+                        .opacity(store.isAgyRunning ? store.breathePhase : 1.0)
                     Text("AI Hub")
                 }
             }
@@ -38,7 +41,9 @@ private func renderDualBarMenuIcon(
     bottomPercent: Int,
     topWarn: Bool,
     bottomWarn: Bool,
-    isRemaining: Bool
+    isRemaining: Bool,
+    isRunning: Bool,
+    breatheAlpha: CGFloat
 ) -> NSImage {
     _ = (topWarn, bottomWarn, isRemaining)
     let topText = "\(max(0, min(100, topPercent)))%"
@@ -49,8 +54,9 @@ private func renderDualBarMenuIcon(
     let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
         let solid = NSColor.black
         let track = NSColor.black.withAlphaComponent(0.28)
+        let starColor = isRunning ? NSColor.black.withAlphaComponent(max(0.28, min(1.0, breatheAlpha))) : solid
 
-        // 1. 左侧四芒星 Logo（居中 12x12）
+        // 1. 左侧四芒星 Logo（居中 12x12；AGY 运行中时呼吸闪烁）
         let cx: CGFloat = 6.5
         let cy: CGFloat = 9.0
         let rOuter: CGFloat = 5.8
@@ -78,8 +84,16 @@ private func renderDualBarMenuIcon(
             controlPoint2: NSPoint(x: cx - rInner, y: cy + rInner)
         )
         star.close()
-        solid.setFill()
+        starColor.setFill()
         star.fill()
+
+        // AGY 运行中时在四芒星右上角绘制一个随呼吸缩放/明暗变化的微光点
+        if isRunning {
+            let dotR: CGFloat = 1.45 + 0.55 * max(0.0, min(1.0, (breatheAlpha - 0.30) / 0.70))
+            let dotRect = NSRect(x: cx + 4.4 - dotR, y: cy + 4.6 - dotR, width: dotR * 2, height: dotR * 2)
+            starColor.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+        }
 
         // 2. 中间上下两条水平胶囊进度条（上：5h，下：每周）
         let barX: CGFloat = 15.5
@@ -244,13 +258,38 @@ struct MenuBarContentView: View {
                             .foregroundStyle(.indigo)
                             .clipShape(Capsule())
                     }
+                    if store.isAgyRunning {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 6, height: 6)
+                                .opacity(store.breathePhase)
+                            Text(store.agyActiveCount > 1 ? "AGY 运行中(\(store.agyActiveCount))" : "AGY 运行中")
+                                .font(.system(size: 9.5, weight: .semibold))
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.green.opacity(0.14))
+                        .foregroundStyle(.green)
+                        .clipShape(Capsule())
+                    }
                 }
                 if case .loaded(let snap) = store.loadState {
-                    Text("快照更新：\(SnapshotStore.formatRelativeTime(snap.exportedAt))")
+                    let subText: String = {
+                        if !store.hasChromeSnapshot && store.antigravitySource == "agy_cli" {
+                            return "本机 agy 更新：\(SnapshotStore.formatRelativeTime(snap.exportedAt))"
+                        }
+                        if store.antigravitySource == "agy_cli" {
+                            return "Chrome 快照：\(SnapshotStore.formatRelativeTime(snap.exportedAt)) · AGY 本机 CLI"
+                        }
+                        return "快照更新：\(SnapshotStore.formatRelativeTime(snap.exportedAt))"
+                    }()
+                    Text(subText)
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 } else {
-                    Text("本地只读快照")
+                    Text(store.preferLocalAgyCli ? "本机 agy CLI / 本地快照" : "本地只读快照")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -260,12 +299,22 @@ struct MenuBarContentView: View {
 
             Button {
                 store.reloadNow()
+                if store.preferLocalAgyCli && store.agyAvailable {
+                    store.refreshAgyUsageNow(reason: .manual, force: true)
+                }
             } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 12, weight: .medium))
+                if store.isAgySyncing {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .frame(width: 14, height: 14)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .medium))
+                }
             }
             .buttonStyle(.borderless)
-            .help("重新读取本地快照")
+            .disabled(store.isAgySyncing)
+            .help(store.preferLocalAgyCli ? "重新读取快照并刷新本机 agy 额度" : "重新读取本地快照")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -287,10 +336,26 @@ struct MenuBarContentView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
-                Button("绑定 Chrome 扩展") {
-                    showBridgeSetup = true
+                if let hint = localAgyHintText {
+                    Text(hint)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
                 }
-                .buttonStyle(.borderedProminent)
+                HStack(spacing: 8) {
+                    if store.preferLocalAgyCli && store.agyAvailable {
+                        Button(store.isAgySyncing ? "同步中…" : "先同步本机 agy") {
+                            store.refreshAgyUsageNow(reason: .manual, force: true)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(store.isAgySyncing)
+                    }
+                    Button("绑定 Chrome 扩展") {
+                        showBridgeSetup = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
                 Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -319,12 +384,15 @@ struct MenuBarContentView: View {
         case .loaded(let snapshot):
             ScrollView {
                 LazyVStack(spacing: 10) {
+                    localAgyBarView
                     ForEach(snapshot.cardOrder, id: \.self) { id in
                         if let platform = snapshot.platforms[id] {
                             PlatformCardView(
                                 platform: platform,
                                 isRemainingMode: snapshot.progressBarMode != "used",
-                                showUsagePace: snapshot.showUsagePace ?? true
+                                showUsagePace: snapshot.showUsagePace ?? true,
+                                isAgyRunning: id == "antigravity" && store.isAgyRunning,
+                                breathePhase: store.breathePhase
                             )
                         }
                     }
@@ -332,6 +400,87 @@ struct MenuBarContentView: View {
                 .padding(12)
             }
         }
+    }
+
+    @ViewBuilder
+    private var localAgyBarView: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Toggle(isOn: Binding(
+                    get: { store.preferLocalAgyCli },
+                    set: { store.setPreferLocalAgyCli($0) }
+                )) {
+                    Text("优先本机 agy CLI（\(store.refreshIntervalMinutes) 分钟 / Stop 钩子）")
+                        .font(.system(size: 10.5))
+                }
+                .toggleStyle(.checkbox)
+
+                Spacer()
+
+                if store.preferLocalAgyCli && store.agyAvailable {
+                    Button(store.isAgySyncing ? "同步中…" : "同步 agy") {
+                        store.refreshAgyUsageNow(reason: .manual, force: true)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.indigo)
+                    .disabled(store.isAgySyncing)
+                }
+            }
+
+            if let hint = localAgyHintText {
+                Text(hint)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(NSColor.controlBackgroundColor).opacity(0.7))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var localAgyHintText: String? {
+        guard store.preferLocalAgyCli else { return nil }
+        if !store.agyAvailable {
+            return "未检测到受信任路径下的本机 agy CLI，已自动使用 Chrome 快照兜底。"
+        }
+        if store.antigravitySource == "agy_cli" {
+            if !store.hasChromeSnapshot {
+                return "当前仅展示本机 Antigravity 额度；绑定 Chrome 扩展可同步其余 6 个平台。"
+            }
+            return "Antigravity 卡片优先取自本机 agy CLI；若与 Chrome 登录账号不同请留意区分。"
+        }
+        if store.antigravitySource == "chrome_fallback" {
+            let reason: String
+            switch store.agyLastErrorCode {
+            case "not_installed": reason = "未检测到本机 agy CLI"
+            case "auth_required": reason = "本机 agy 未登录或登录已过期（请先运行 agy 登录）"
+            case "timeout": reason = "本机 agy 查询超时"
+            case "exec_failed": reason = "本机 agy 查询失败（请确认已登录）"
+            case "parse_failed": reason = "本机 agy 输出暂不可解析"
+            default: reason = "本机 agy 尚未完成首次同步"
+            }
+            return "\(reason)，当前显示 Chrome 快照兜底。"
+        }
+        if !store.hasChromeSnapshot, let err = store.agyLastErrorCode {
+            switch err {
+            case "auth_required":
+                return "本机 agy 未登录或登录已过期，请先运行 agy 登录，或绑定 Chrome 扩展。"
+            case "timeout":
+                return "本机 agy 查询超时，请稍后重试或绑定 Chrome 扩展。"
+            case "exec_failed":
+                return "本机 agy 查询失败，请确认已登录 agy 或绑定 Chrome 扩展。"
+            default:
+                return nil
+            }
+        }
+        return nil
     }
 
     @ViewBuilder
@@ -482,12 +631,29 @@ struct PlatformCardView: View {
     let platform: SnapshotPlatform
     let isRemainingMode: Bool
     let showUsagePace: Bool
+    var isAgyRunning: Bool = false
+    var breathePhase: Double = 1.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack {
+            HStack(spacing: 6) {
                 Text(platform.title)
                     .font(.system(size: 12, weight: .semibold))
+                if isAgyRunning {
+                    HStack(spacing: 3) {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 5.5, height: 5.5)
+                            .opacity(breathePhase)
+                        Text("消耗中")
+                            .font(.system(size: 9.5, weight: .medium))
+                    }
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Color.green.opacity(0.14))
+                    .foregroundStyle(.green)
+                    .clipShape(Capsule())
+                }
                 Spacer()
                 statusBadge
             }
@@ -529,6 +695,17 @@ struct PlatformCardView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 Spacer()
+                if let sourceLabel = platform.sourceLabel, !sourceLabel.isEmpty {
+                    Text(sourceLabel)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+                        )
+                }
             }
         }
         .padding(10)
