@@ -1,62 +1,267 @@
 import SwiftUI
 import AppKit
+import Combine
+import QuartzCore
 
 @main
 struct GoogleAIHubMenuBarApp: App {
     @NSApplicationDelegateAdaptor(ChromeBindingDelegate.self) private var chromeBinding
-    @StateObject private var store = SnapshotStore()
-    @StateObject private var updates = UpdateStore()
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuBarContentView(store: store, updates: updates)
-        } label: {
-            if let dual = store.menuBarDualBars {
-                Image(nsImage: renderDualBarMenuIcon(
-                    topPercent: dual.topPercent,
-                    bottomPercent: dual.bottomPercent,
-                    topWarn: dual.topWarn,
-                    bottomWarn: dual.bottomWarn,
-                    isRemaining: dual.isRemaining,
-                    isRunning: store.isAgyRunning,
-                    breatheAlpha: CGFloat(store.breathePhase)
-                ))
-                .accessibilityLabel(store.isAgyRunning ? "Google AI Hub 用量（AGY 运行中）" : "Google AI Hub 用量")
-            } else {
-                HStack(spacing: 4) {
-                    Image(systemName: "sparkles")
-                        .opacity(store.isAgyRunning ? store.breathePhase : 1.0)
-                    Text("AI Hub")
-                }
-            }
+        Settings {
+            EmptyView()
         }
-        .menuBarExtraStyle(.window)
     }
 }
 
-/// 在 macOS 菜单栏绘制原生模板图标（自动适配浅色纯黑 / 深色纯白）：
+/// 原生 AppKit 菜单栏控制器：
+/// 1. 直接使用 NSStatusBarButton.image（不添加自定义 subview、不挂载 60fps CABasicAnimation），
+///    避免在多显示器环境下触发 AppKit NSStatusItemReplicant 60fps 软件截屏（_redrawReplicantSnapshot）。
+/// 2. NSPopover 关闭时释放 contentViewController，杜绝隐藏面板中的 SwiftUI 动画残留占用 CPU。
+@MainActor
+final class StatusBarController: NSObject, NSPopoverDelegate {
+    private let store = SnapshotStore()
+    private let updates = UpdateStore()
+    private let statusItem: NSStatusItem
+    private let popover: NSPopover
+    private var cancellables: Set<AnyCancellable> = []
+
+    private var pulseTimer: Timer?
+    private var pulseDimmed: Bool = false
+    private var lastRenderedKey: RenderKey?
+
+    private struct RenderKey: Equatable {
+        let topPercent: Int?
+        let bottomPercent: Int?
+        let isRunning: Bool
+        let dimmed: Bool
+    }
+
+    override init() {
+        self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.popover = NSPopover()
+        super.init()
+
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentSize = NSSize(width: 372, height: 500)
+        popover.delegate = self
+
+        if let button = statusItem.button {
+            button.imagePosition = .imageLeading
+            button.target = self
+            button.action = #selector(togglePopover(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+
+        store.$loadState
+            .combineLatest(store.$isAgyRunning)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _, _ in
+                self?.syncMenuBarPresentation()
+            }
+            .store(in: &cancellables)
+
+        syncMenuBarPresentation()
+    }
+
+    deinit {
+        pulseTimer?.invalidate()
+    }
+
+    @objc private func togglePopover(_ sender: AnyObject?) {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(sender)
+        } else {
+            store.reloadIfChanged()
+            if popover.contentViewController == nil {
+                popover.contentViewController = NSHostingController(
+                    rootView: MenuBarContentView(store: store, updates: updates)
+                )
+            }
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        // 面板关闭后立即释放 SwiftUI 视图树，确保后台零动画/零渲染占用
+        popover.contentViewController = nil
+    }
+
+    private func updatePulseTimer(isRunning: Bool) {
+        if isRunning {
+            guard pulseTimer == nil else { return }
+            pulseDimmed = false
+            // 低频两态微闪（0.85s），兼顾运行态可见性与多显示器 Replicant 极低 CPU 占用
+            let t = Timer.scheduledTimer(withTimeInterval: 0.85, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.pulseDimmed.toggle()
+                    self.renderCurrentButtonImage()
+                }
+            }
+            t.tolerance = 0.2
+            pulseTimer = t
+        } else {
+            pulseTimer?.invalidate()
+            pulseTimer = nil
+            pulseDimmed = false
+        }
+    }
+
+    private func syncMenuBarPresentation() {
+        updatePulseTimer(isRunning: store.isAgyRunning)
+        renderCurrentButtonImage()
+    }
+
+    private func renderCurrentButtonImage() {
+        guard let button = statusItem.button else { return }
+        let dual = store.menuBarDualBars
+        let isRunning = store.isAgyRunning
+        let dimmed = isRunning && pulseDimmed
+
+        let key = RenderKey(
+            topPercent: dual?.topPercent,
+            bottomPercent: dual?.bottomPercent,
+            isRunning: isRunning,
+            dimmed: dimmed
+        )
+        guard key != lastRenderedKey else { return }
+        lastRenderedKey = key
+
+        button.setAccessibilityLabel(
+            isRunning ? "Google AI Hub 用量（AGY 运行中）" : "Google AI Hub 用量"
+        )
+
+        if let dual {
+            button.title = ""
+            button.image = MenuBarBitmapCache.shared.image(
+                topPercent: dual.topPercent,
+                bottomPercent: dual.bottomPercent,
+                isRunning: isRunning,
+                dimmed: dimmed
+            )
+        } else {
+            let icon = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+            icon?.isTemplate = true
+            button.image = icon
+            button.title = isRunning ? " AI Hub·" : " AI Hub"
+        }
+    }
+}
+
+/// 缓存 2x Retina 模板位图（最多 2 帧：亮/暗），切帧时零 BezierPath 与 CoreText 重绘
+private final class MenuBarBitmapCache {
+    static let shared = MenuBarBitmapCache()
+
+    private struct Key: Hashable {
+        let topPercent: Int
+        let bottomPercent: Int
+        let isRunning: Bool
+        let dimmed: Bool
+    }
+
+    private var cache: [Key: NSImage] = [:]
+
+    func image(topPercent: Int, bottomPercent: Int, isRunning: Bool, dimmed: Bool) -> NSImage {
+        let clampedTop = max(0, min(100, topPercent))
+        let clampedBottom = max(0, min(100, bottomPercent))
+        let key = Key(
+            topPercent: clampedTop,
+            bottomPercent: clampedBottom,
+            isRunning: isRunning,
+            dimmed: isRunning ? dimmed : false
+        )
+        if let hit = cache[key] {
+            return hit
+        }
+        if cache.count >= 8 {
+            cache.removeAll(keepingCapacity: true)
+        }
+        let alpha: CGFloat = isRunning ? (dimmed ? 0.35 : 1.0) : 1.0
+        let img = renderDualBarMenuIcon(
+            topPercent: clampedTop,
+            bottomPercent: clampedBottom,
+            isRunning: isRunning,
+            breatheAlpha: alpha
+        )
+        cache[key] = img
+        return img
+    }
+}
+
+private enum AppIconCache {
+    static let image: NSImage? = {
+        guard let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns") else {
+            return nil
+        }
+        return NSImage(contentsOf: iconURL)
+    }()
+}
+
+/// 面板内绿点呼吸指示器：使用 SwiftUI/CoreAnimation 原生动画，面板关闭时随 contentViewController 一并释放
+private struct BreathingDotView: View {
+    let size: CGFloat
+    @State private var dimmed = false
+
+    var body: some View {
+        Circle()
+            .fill(Color.green)
+            .frame(width: size, height: size)
+            .opacity(dimmed ? 0.30 : 1.0)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
+                    dimmed = true
+                }
+            }
+    }
+}
+
+/// 在 macOS 菜单栏绘制 2x Retina 原生模板位图（自动适配浅色纯黑 / 深色纯白）：
 /// 左侧 4 角星 Logo + 中间上下双进度条（上 5h / 下每周）+ 右侧紧凑双行百分比
 private func renderDualBarMenuIcon(
     topPercent: Int,
     bottomPercent: Int,
-    topWarn: Bool,
-    bottomWarn: Bool,
-    isRemaining: Bool,
     isRunning: Bool,
     breatheAlpha: CGFloat
 ) -> NSImage {
-    _ = (topWarn, bottomWarn, isRemaining)
     let topText = "\(max(0, min(100, topPercent)))%"
     let bottomText = "\(max(0, min(100, bottomPercent)))%"
 
     let width: CGFloat = 76
     let height: CGFloat = 18
-    let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+    let scale: CGFloat = max(2.0, NSScreen.main?.backingScaleFactor ?? 2.0)
+    let pixelW = Int((width * scale).rounded())
+    let pixelH = Int((height * scale).rounded())
+
+    guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: pixelW,
+        pixelsHigh: pixelH,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ) else {
+        return NSImage(size: NSSize(width: width, height: height))
+    }
+    rep.size = NSSize(width: width, height: height)
+
+    NSGraphicsContext.saveGraphicsState()
+    if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+        NSGraphicsContext.current = ctx
+        ctx.imageInterpolation = .high
+
         let solid = NSColor.black
         let track = NSColor.black.withAlphaComponent(0.28)
         let starColor = isRunning ? NSColor.black.withAlphaComponent(max(0.28, min(1.0, breatheAlpha))) : solid
 
-        // 1. 左侧四芒星 Logo（居中 12x12；AGY 运行中时呼吸闪烁）
+        // 1. 左侧四芒星 Logo（居中 12x12；AGY 运行中时微闪提示）
         let cx: CGFloat = 6.5
         let cy: CGFloat = 9.0
         let rOuter: CGFloat = 5.8
@@ -87,9 +292,8 @@ private func renderDualBarMenuIcon(
         starColor.setFill()
         star.fill()
 
-        // AGY 运行中时在四芒星右上角绘制一个随呼吸缩放/明暗变化的微光点
         if isRunning {
-            let dotR: CGFloat = 1.45 + 0.55 * max(0.0, min(1.0, (breatheAlpha - 0.30) / 0.70))
+            let dotR: CGFloat = breatheAlpha > 0.7 ? 1.95 : 1.45
             let dotRect = NSRect(x: cx + 4.4 - dotR, y: cy + 4.6 - dotR, width: dotR * 2, height: dotR * 2)
             starColor.setFill()
             NSBezierPath(ovalIn: dotRect).fill()
@@ -136,10 +340,11 @@ private func renderDualBarMenuIcon(
             in: NSRect(x: textX, y: 0.4, width: textW, height: 10.0),
             withAttributes: attrs
         )
-
-        return true
     }
-    // 设为模板图像：深色/彩色菜单栏自动纯白、浅色菜单栏自动纯黑，清晰度和系统图标一致
+    NSGraphicsContext.restoreGraphicsState()
+
+    let image = NSImage(size: NSSize(width: width, height: height))
+    image.addRepresentation(rep)
     image.isTemplate = true
     return image
 }
@@ -174,8 +379,8 @@ struct MenuBarContentView: View {
         }
         .frame(width: 372, height: 500)
         .onAppear {
-            // 每次展开菜单栏面板时强制补读一次，兜底任何文件系统事件遗漏
-            store.reloadNow()
+            // 每次展开菜单栏面板时按需补读一次，兜底任何文件系统事件遗漏
+            store.reloadIfChanged()
         }
         .task {
             await updates.check()
@@ -223,8 +428,7 @@ struct MenuBarContentView: View {
     @ViewBuilder
     private var headerView: some View {
         HStack(alignment: .center, spacing: 8) {
-            if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
-               let nsIcon = NSImage(contentsOf: iconURL) {
+            if let nsIcon = AppIconCache.image {
                 Image(nsImage: nsIcon)
                     .resizable()
                     .interpolation(.high)
@@ -260,10 +464,7 @@ struct MenuBarContentView: View {
                     }
                     if store.isAgyRunning {
                         HStack(spacing: 4) {
-                            Circle()
-                                .fill(Color.green)
-                                .frame(width: 6, height: 6)
-                                .opacity(store.breathePhase)
+                            BreathingDotView(size: 6)
                             Text(store.agyActiveCount > 1 ? "AGY 运行中(\(store.agyActiveCount))" : "AGY 运行中")
                                 .font(.system(size: 9.5, weight: .semibold))
                         }
@@ -298,7 +499,7 @@ struct MenuBarContentView: View {
             Spacer()
 
             Button {
-                store.reloadNow()
+                store.reloadNow(refreshBinaryCheck: true)
                 if store.preferLocalAgyCli && store.agyAvailable {
                     store.refreshAgyUsageNow(reason: .manual, force: true)
                 }
@@ -391,8 +592,7 @@ struct MenuBarContentView: View {
                                 platform: platform,
                                 isRemainingMode: snapshot.progressBarMode != "used",
                                 showUsagePace: snapshot.showUsagePace ?? true,
-                                isAgyRunning: id == "antigravity" && store.isAgyRunning,
-                                breathePhase: store.breathePhase
+                                isAgyRunning: id == "antigravity" && store.isAgyRunning
                             )
                         }
                     }
@@ -632,7 +832,6 @@ struct PlatformCardView: View {
     let isRemainingMode: Bool
     let showUsagePace: Bool
     var isAgyRunning: Bool = false
-    var breathePhase: Double = 1.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -641,10 +840,7 @@ struct PlatformCardView: View {
                     .font(.system(size: 12, weight: .semibold))
                 if isAgyRunning {
                     HStack(spacing: 3) {
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 5.5, height: 5.5)
-                            .opacity(breathePhase)
+                        BreathingDotView(size: 5.5)
                         Text("消耗中")
                             .font(.system(size: 9.5, weight: .medium))
                     }

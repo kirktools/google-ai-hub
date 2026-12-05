@@ -50,27 +50,43 @@ function readRawActivity() {
   }
 }
 
+const ACTIVITY_HEARTBEAT_MIN_WRITE_MS = 30 * 1000;
+
 function updateActivity(conversationId, eventName) {
   const now = Date.now();
   const prev = readRawActivity();
   const nextRuns = {};
+  let prunedAny = false;
 
   for (const [id, entry] of Object.entries(prev)) {
     const lastEventAt = Number(entry?.lastEventAt || 0);
     if (lastEventAt > 0 && now - lastEventAt <= ACTIVITY_TTL_MS) {
       nextRuns[id] = entry;
+    } else {
+      prunedAny = true;
     }
   }
 
   if (eventName === 'Stop') {
+    const existed = Object.prototype.hasOwnProperty.call(nextRuns, conversationId);
+    if (!existed && !prunedAny) {
+      return;
+    }
     delete nextRuns[conversationId];
   } else if (eventName === 'PreInvocation' || eventName === 'PostToolUse' || eventName === 'SessionStart') {
     const existing = nextRuns[conversationId];
+    const lastEventAt = Number(existing?.lastEventAt || 0);
+    // 同一活跃会话在 30 秒内重复续期时跳过写盘（TTL 为 10 分钟），减少磁盘 I/O 与菜单栏唤醒
+    if (existing && !prunedAny && now - lastEventAt < ACTIVITY_HEARTBEAT_MIN_WRITE_MS) {
+      return;
+    }
     nextRuns[conversationId] = {
       startedAt: Number(existing?.startedAt || now),
       lastEventAt: now,
       event: eventName,
     };
+  } else {
+    return;
   }
 
   atomicWriteJson(getAgyActivityPath(), {

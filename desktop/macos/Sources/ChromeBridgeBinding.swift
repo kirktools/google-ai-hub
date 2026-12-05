@@ -31,9 +31,11 @@ extension ChromeBridgeBinding {
 @MainActor
 final class ChromeBindingDelegate: NSObject, NSApplicationDelegate {
     private var isConfirming = false
+    private var statusBarController: StatusBarController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MacUpdateInstaller.cleanupCompletedUpdate(at: Bundle.main.bundleURL, arguments: CommandLine.arguments)
+        statusBarController = StatusBarController()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

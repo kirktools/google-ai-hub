@@ -68,17 +68,23 @@ final class SnapshotStore: ObservableObject {
     @Published var antigravitySource: String = "none"
     @Published var isAgyRunning: Bool = false
     @Published var agyActiveCount: Int = 0
-    @Published var breathePhase: Double = 1.0
 
     let snapshotDirURL: URL
     let snapshotFileURL: URL
+
+    private struct FileFingerprint: Equatable {
+        let modifiedAt: TimeInterval
+        let size: UInt64
+    }
 
     private var dirFD: Int32 = -1
     private var dirSource: DispatchSourceFileSystemObject?
     private var debounceWorkItem: DispatchWorkItem?
     private var periodicTimer: Timer?
-    private var breatheTimer: Timer?
-    private var breatheStep: Double = 0
+    private var lastSnapshotFP: FileFingerprint?
+    private var lastUsageFP: FileFingerprint?
+    private var lastConfigFP: FileFingerprint?
+    private var lastActivityFP: FileFingerprint?
     private let watchQueue = DispatchQueue(label: "com.kirktools.google-ai-hub.snapshot-watch")
     private let agyQueue = DispatchQueue(label: "com.kirktools.google-ai-hub.agy-sync", qos: .utility)
 
@@ -97,7 +103,7 @@ final class SnapshotStore: ObservableObject {
 
         ensureDirExists()
         syncBundledNativeHostIfInstalled()
-        reloadNow()
+        reloadNow(refreshBinaryCheck: true)
         startWatchingParentDirectory()
         startPeriodicScheduler()
     }
@@ -131,7 +137,6 @@ final class SnapshotStore: ObservableObject {
     deinit {
         stopWatching()
         periodicTimer?.invalidate()
-        breatheTimer?.invalidate()
     }
 
     private func ensureDirExists() {
@@ -186,11 +191,11 @@ final class SnapshotStore: ObservableObject {
         debounceWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
             DispatchQueue.main.async {
-                self?.reloadNow()
+                self?.reloadIfChanged()
             }
         }
         debounceWorkItem = item
-        watchQueue.asyncAfter(deadline: .now() + 0.15, execute: item)
+        watchQueue.asyncAfter(deadline: .now() + 0.25, execute: item)
     }
 
     private func startPeriodicScheduler() {
@@ -199,10 +204,12 @@ final class SnapshotStore: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
             self?.triggerTimerSyncIfDue()
         }
-        periodicTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
             self?.refreshActivityStateOnly()
             self?.triggerTimerSyncIfDue()
         }
+        timer.tolerance = 10.0
+        periodicTimer = timer
     }
 
     private func triggerTimerSyncIfDue() {
@@ -245,51 +252,80 @@ final class SnapshotStore: ObservableObject {
     }
 
     private func refreshActivityStateOnly() {
+        lastActivityFP = fileFingerprint(at: AgyLocalService.activityFileURL(in: snapshotDirURL))
         let activity = AgyLocalService.readActivity(in: snapshotDirURL)
         updateRunningState(isRunning: activity.isRunning, activeCount: activity.activeCount)
     }
 
     private func updateRunningState(isRunning: Bool, activeCount: Int) {
-        self.agyActiveCount = activeCount
+        if self.agyActiveCount != activeCount {
+            self.agyActiveCount = activeCount
+        }
         if self.isAgyRunning != isRunning {
             self.isAgyRunning = isRunning
-            if isRunning {
-                startBreathingTimer()
-            } else {
-                stopBreathingTimer()
-            }
         }
     }
 
-    private func startBreathingTimer() {
-        guard breatheTimer == nil else { return }
-        breatheStep = 0
-        breatheTimer = Timer.scheduledTimer(withTimeInterval: 0.14, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            self.breatheStep += 0.24
-            // 平滑呼吸波：0.30 ~ 1.00
-            let wave = (sin(self.breatheStep) + 1.0) * 0.5
-            self.breathePhase = 0.30 + wave * 0.70
+    private func fileFingerprint(at url: URL) -> FileFingerprint? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let mod = attrs[.modificationDate] as? Date,
+              let size = attrs[.size] as? NSNumber else {
+            return nil
+        }
+        return FileFingerprint(modifiedAt: mod.timeIntervalSince1970, size: size.uint64Value)
+    }
+
+    /// 增量检查目录中 4 个目标文件的修改时间/大小：
+    /// 若只有 agy-activity.json 变化，仅轻量更新运行态；若都未变化（如临时文件写入）直接跳过。
+    func reloadIfChanged() {
+        let snapFP = fileFingerprint(at: snapshotFileURL)
+        let usageFP = fileFingerprint(at: AgyLocalService.usageFileURL(in: snapshotDirURL))
+        let configFP = fileFingerprint(at: AgyLocalService.configFileURL(in: snapshotDirURL))
+        let activityFP = fileFingerprint(at: AgyLocalService.activityFileURL(in: snapshotDirURL))
+
+        let coreChanged = (snapFP != lastSnapshotFP)
+            || (usageFP != lastUsageFP)
+            || (configFP != lastConfigFP)
+
+        if coreChanged {
+            reloadNow(refreshBinaryCheck: false)
+            return
+        }
+
+        if activityFP != lastActivityFP {
+            refreshActivityStateOnly()
         }
     }
 
-    private func stopBreathingTimer() {
-        breatheTimer?.invalidate()
-        breatheTimer = nil
-        breathePhase = 1.0
-    }
-
-    func reloadNow() {
+    func reloadNow(refreshBinaryCheck: Bool = false) {
         let fm = FileManager.default
+        lastSnapshotFP = fileFingerprint(at: snapshotFileURL)
+        lastUsageFP = fileFingerprint(at: AgyLocalService.usageFileURL(in: snapshotDirURL))
+        lastConfigFP = fileFingerprint(at: AgyLocalService.configFileURL(in: snapshotDirURL))
+        lastActivityFP = fileFingerprint(at: AgyLocalService.activityFileURL(in: snapshotDirURL))
+
         let config = AgyLocalService.readConfig(in: snapshotDirURL)
         let agyRecord = AgyLocalService.readCachedUsage(in: snapshotDirURL)
         let activity = AgyLocalService.readActivity(in: snapshotDirURL)
 
-        preferLocalAgyCli = config.preferLocalAgyCli
-        refreshIntervalMinutes = config.refreshIntervalMinutes
-        agyAvailable = AgyLocalService.resolveTrustedAgyBinary() != nil
-        agyLastFetchedAt = agyRecord?.fetchedAt
-        agyLastErrorCode = agyRecord?.lastErrorCode
+        if preferLocalAgyCli != config.preferLocalAgyCli {
+            preferLocalAgyCli = config.preferLocalAgyCli
+        }
+        if refreshIntervalMinutes != config.refreshIntervalMinutes {
+            refreshIntervalMinutes = config.refreshIntervalMinutes
+        }
+        if refreshBinaryCheck {
+            let available = AgyLocalService.resolveTrustedAgyBinary() != nil
+            if agyAvailable != available {
+                agyAvailable = available
+            }
+        }
+        if agyLastFetchedAt != agyRecord?.fetchedAt {
+            agyLastFetchedAt = agyRecord?.fetchedAt
+        }
+        if agyLastErrorCode != agyRecord?.lastErrorCode {
+            agyLastErrorCode = agyRecord?.lastErrorCode
+        }
         updateRunningState(isRunning: activity.isRunning, activeCount: activity.activeCount)
 
         var chromeSnapshot: DesktopSnapshot? = nil
@@ -309,7 +345,10 @@ final class SnapshotStore: ObservableObject {
             }
         }
 
-        hasChromeSnapshot = chromeSnapshot != nil
+        let nextHasChrome = chromeSnapshot != nil
+        if hasChromeSnapshot != nextHasChrome {
+            hasChromeSnapshot = nextHasChrome
+        }
         let agyPlatform = config.preferLocalAgyCli ? agyRecord?.platform : nil
 
         if let chrome = chromeSnapshot {
