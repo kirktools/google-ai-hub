@@ -6,6 +6,7 @@ const root = resolve(import.meta.dirname, '..');
 const tag = process.argv[2];
 const releaseList = process.argv[3];
 const releasesUrl = 'https://github.com/kirktools/google-ai-hub/releases';
+const agyInstallCmd = 'agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin';
 if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '')) {
   throw new Error('用法：node scripts/release-notes.mjs v版本号');
 }
@@ -51,25 +52,26 @@ const releases = releaseList ? JSON.parse(readFileSync(releaseList, 'utf8')).fla
 const downloads = [
   `- [Chrome 扩展 ${tag}](${releasesUrl}/download/${tag}/google-ai-hub-chrome.zip)`,
 ];
-for (const { title, prefix, files } of [
-  {
-    title: 'macOS 菜单栏 App',
-    prefix: 'macos',
-    files: ['google-ai-hub-macos.dmg', 'google-ai-hub-macos.zip', 'google-ai-hub-macos-preview.zip'],
-  },
-  { title: 'AGY 插件', prefix: 'agy', files: ['google-ai-hub-agy-plugin.zip'] },
-]) {
-  const pattern = new RegExp(`^${prefix}-v\\d+\\.\\d+\\.\\d+$`);
-  const candidates = releases
-    .filter(release => !release.draft && pattern.test(release.tag_name))
-    .sort((a, b) => b.tag_name.localeCompare(a.tag_name, 'en', { numeric: true }));
-  for (const release of candidates) {
-    const file = files.find(name => release.assets?.some(asset => asset.name === name && asset.state === 'uploaded'));
-    if (!file) continue;
-    const version = release.tag_name.slice(prefix.length + 1);
-    downloads.push(`- [${title} ${version}](${releasesUrl}/download/${release.tag_name}/${file})`);
-    break;
-  }
+const macosPattern = /^macos-v\d+\.\d+\.\d+$/;
+const macosFiles = ['google-ai-hub-macos.dmg', 'google-ai-hub-macos.zip', 'google-ai-hub-macos-preview.zip'];
+const macosCandidates = releases
+  .filter(release => !release.draft && macosPattern.test(release.tag_name))
+  .sort((a, b) => b.tag_name.localeCompare(a.tag_name, 'en', { numeric: true }));
+for (const release of macosCandidates) {
+  const file = macosFiles.find(name => release.assets?.some(asset => asset.name === name && asset.state === 'uploaded'));
+  if (!file) continue;
+  const version = release.tag_name.slice('macos-'.length);
+  downloads.push(`- [macOS 菜单栏 App ${version}](${releasesUrl}/download/${release.tag_name}/${file})`);
+  break;
 }
 
-process.stdout.write(`${notes}\n\n## 下载\n\n${downloads.join('\n')}\n`);
+const agyPattern = /^agy-v\d+\.\d+\.\d+$/;
+const latestAgy = releases
+  .filter(release => !release.draft && agyPattern.test(release.tag_name))
+  .sort((a, b) => b.tag_name.localeCompare(a.tag_name, 'en', { numeric: true }))[0];
+const agyLabel = latestAgy
+  ? `[AGY 插件 ${latestAgy.tag_name.slice('agy-'.length)}](${releasesUrl}/tag/${latestAgy.tag_name})`
+  : 'AGY 插件';
+downloads.push(`- ${agyLabel}：\`${agyInstallCmd}\``);
+
+process.stdout.write(`${notes}\n\n## 下载与安装\n\n${downloads.join('\n')}\n`);
