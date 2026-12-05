@@ -26,15 +26,24 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private let popover: NSPopover
     private var cancellables: Set<AnyCancellable> = []
 
-    private var pulseTimer: Timer?
-    private var pulseDimmed: Bool = false
-    private var lastRenderedKey: RenderKey?
+    private static let breatheLevelCount = 4
+    private static let breatheLevels: [CGFloat] = (0..<breatheLevelCount).map { idx in
+        let t = Double(idx) / Double(breatheLevelCount - 1)
+        let ease = (1.0 - cos(t * .pi)) * 0.5
+        return CGFloat(0.28 + ease * 0.72)
+    }
+    /// 往返 6 步柔和呼吸（3 -> 2 -> 1 -> 0 -> 1 -> 2），0.28s/步 ≈ 3.6 FPS，约 1.68 秒一个周期
+    private static let breatheSequence: [Int] = Array((0..<breatheLevelCount).reversed()) + Array(1..<(breatheLevelCount - 1))
 
-    private struct RenderKey: Equatable {
+    private var pulseTimer: Timer?
+    private var pulseStep: Int = 0
+    private var currentDual: (top: Int, bottom: Int)?
+    private var lastBaseKey: BaseKey?
+
+    private struct BaseKey: Equatable {
         let topPercent: Int?
         let bottomPercent: Int?
         let isRunning: Bool
-        let dimmed: Bool
     }
 
     override init() {
@@ -90,58 +99,65 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         popover.contentViewController = nil
     }
 
-    private func updatePulseTimer(isRunning: Bool) {
-        if isRunning {
+    private func updatePulseTimer(isRunning: Bool, hasDual: Bool) {
+        if isRunning && hasDual {
             guard pulseTimer == nil else { return }
-            pulseDimmed = false
-            // 低频两态微闪（0.85s），兼顾运行态可见性与多显示器 Replicant 极低 CPU 占用
-            let t = Timer.scheduledTimer(withTimeInterval: 0.85, repeats: true) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.pulseDimmed.toggle()
-                    self.renderCurrentButtonImage()
+            pulseStep = 0
+            // 仅切换预光栅化的 button.image（不改 title / accessibilityLabel），模仿 RunCat 轻量化切帧
+            let t = Timer.scheduledTimer(withTimeInterval: 0.28, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let dual = self.currentDual, let button = self.statusItem.button else { return }
+                    self.pulseStep = (self.pulseStep + 1) % Self.breatheSequence.count
+                    let levelIdx = Self.breatheSequence[self.pulseStep]
+                    button.image = MenuBarBitmapCache.shared.image(
+                        topPercent: dual.top,
+                        bottomPercent: dual.bottom,
+                        isRunning: true,
+                        levelIndex: levelIdx,
+                        alpha: Self.breatheLevels[levelIdx]
+                    )
                 }
             }
-            t.tolerance = 0.2
+            t.tolerance = 0.06
             pulseTimer = t
         } else {
             pulseTimer?.invalidate()
             pulseTimer = nil
-            pulseDimmed = false
+            pulseStep = 0
         }
     }
 
     private func syncMenuBarPresentation() {
-        updatePulseTimer(isRunning: store.isAgyRunning)
-        renderCurrentButtonImage()
-    }
-
-    private func renderCurrentButtonImage() {
         guard let button = statusItem.button else { return }
         let dual = store.menuBarDualBars
         let isRunning = store.isAgyRunning
-        let dimmed = isRunning && pulseDimmed
 
-        let key = RenderKey(
+        currentDual = dual.map { ($0.topPercent, $0.bottomPercent) }
+        updatePulseTimer(isRunning: isRunning, hasDual: dual != nil)
+
+        let baseKey = BaseKey(
             topPercent: dual?.topPercent,
             bottomPercent: dual?.bottomPercent,
-            isRunning: isRunning,
-            dimmed: dimmed
+            isRunning: isRunning
         )
-        guard key != lastRenderedKey else { return }
-        lastRenderedKey = key
+        guard baseKey != lastBaseKey else { return }
+        lastBaseKey = baseKey
 
         button.setAccessibilityLabel(
             isRunning ? "Google AI Hub 用量（AGY 运行中）" : "Google AI Hub 用量"
         )
 
         if let dual {
-            button.title = ""
+            if !button.title.isEmpty {
+                button.title = ""
+            }
+            let levelIdx = isRunning ? Self.breatheSequence[pulseStep] : (Self.breatheLevelCount - 1)
             button.image = MenuBarBitmapCache.shared.image(
                 topPercent: dual.topPercent,
                 bottomPercent: dual.bottomPercent,
                 isRunning: isRunning,
-                dimmed: dimmed
+                levelIndex: levelIdx,
+                alpha: isRunning ? Self.breatheLevels[levelIdx] : 1.0
             )
         } else {
             let icon = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
@@ -152,7 +168,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 }
 
-/// 缓存 2x Retina 模板位图（最多 2 帧：亮/暗），切帧时零 BezierPath 与 CoreText 重绘
+/// 缓存 2x Retina 模板位图（8 档平滑呼吸帧），切帧时零 BezierPath 与 CoreText 重绘
 private final class MenuBarBitmapCache {
     static let shared = MenuBarBitmapCache()
 
@@ -160,32 +176,31 @@ private final class MenuBarBitmapCache {
         let topPercent: Int
         let bottomPercent: Int
         let isRunning: Bool
-        let dimmed: Bool
+        let levelIndex: Int
     }
 
     private var cache: [Key: NSImage] = [:]
 
-    func image(topPercent: Int, bottomPercent: Int, isRunning: Bool, dimmed: Bool) -> NSImage {
+    func image(topPercent: Int, bottomPercent: Int, isRunning: Bool, levelIndex: Int, alpha: CGFloat) -> NSImage {
         let clampedTop = max(0, min(100, topPercent))
         let clampedBottom = max(0, min(100, bottomPercent))
         let key = Key(
             topPercent: clampedTop,
             bottomPercent: clampedBottom,
             isRunning: isRunning,
-            dimmed: isRunning ? dimmed : false
+            levelIndex: isRunning ? levelIndex : -1
         )
         if let hit = cache[key] {
             return hit
         }
-        if cache.count >= 8 {
+        if cache.count >= 24 {
             cache.removeAll(keepingCapacity: true)
         }
-        let alpha: CGFloat = isRunning ? (dimmed ? 0.35 : 1.0) : 1.0
         let img = renderDualBarMenuIcon(
             topPercent: clampedTop,
             bottomPercent: clampedBottom,
             isRunning: isRunning,
-            breatheAlpha: alpha
+            breatheAlpha: isRunning ? alpha : 1.0
         )
         cache[key] = img
         return img
@@ -244,7 +259,7 @@ private func renderDualBarMenuIcon(
         samplesPerPixel: 4,
         hasAlpha: true,
         isPlanar: false,
-        colorSpaceName: .deviceRGB,
+        colorSpaceName: .calibratedRGB,
         bytesPerRow: 0,
         bitsPerPixel: 0
     ) else {
@@ -293,7 +308,7 @@ private func renderDualBarMenuIcon(
         star.fill()
 
         if isRunning {
-            let dotR: CGFloat = breatheAlpha > 0.7 ? 1.95 : 1.45
+            let dotR: CGFloat = 1.45 + 0.55 * max(0.0, min(1.0, (breatheAlpha - 0.28) / 0.72))
             let dotRect = NSRect(x: cx + 4.4 - dotR, y: cy + 4.6 - dotR, width: dotR * 2, height: dotR * 2)
             starColor.setFill()
             NSBezierPath(ovalIn: dotRect).fill()
