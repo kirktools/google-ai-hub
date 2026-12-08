@@ -1,5 +1,10 @@
 # 更新记录
 
+## v1.1.0
+
+- 上架 Chrome 应用商店并更名为 Quota Hub for Google AI
+- 全链路支持中英文自动适配并新增英文 README
+
 ## v1.0.10
 
 - Chrome 扩展可从「设置与备份 → 桌面共享」发起「绑定到 Mac」。在菜单栏 App 确认后，回到 Chrome 开启桌面共享或发布快照。
