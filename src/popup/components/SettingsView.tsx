@@ -28,6 +28,7 @@ import {
   buildAiUpdatePrompt,
   checkForUpdate,
   getCurrentExtensionVersion,
+  isChromeWebStoreBuild,
   RELEASES_PAGE_URL,
   type UpdateCheckResult,
 } from '../../shared/updateCheck';
@@ -861,7 +862,11 @@ export function SettingsView({
             </h2>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
               {isEn ? `Current v${currentVersion}` : `当前版本 v${currentVersion}`}
-              {updateInfo?.hasUpdate ? (
+              {isChromeWebStoreBuild() ? (
+                <span className="ml-1.5 text-slate-400 dark:text-slate-500">
+                  {isEn ? '· Auto-updated via Chrome Web Store' : '· 由 Chrome 应用商店自动更新'}
+                </span>
+              ) : updateInfo?.hasUpdate ? (
                 <span className="ml-1.5 font-medium text-emerald-600 dark:text-emerald-400">
                   {isEn ? `· v${updateInfo.latestVersion} available` : `· 有新版 v${updateInfo.latestVersion}`}
                 </span>
@@ -872,18 +877,20 @@ export function SettingsView({
               ) : null}
             </p>
           </div>
-          <button
-            type="button"
-            disabled={checkingUpdate}
-            onClick={() => void handleCheckUpdate()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 disabled:cursor-wait disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-          >
-            <RefreshCw className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
-            {checkingUpdate ? (isEn ? 'Checking…' : '检查中…') : isEn ? 'Check Updates' : '检查更新'}
-          </button>
+          {!isChromeWebStoreBuild() && (
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={() => void handleCheckUpdate()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 disabled:cursor-wait disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <RefreshCw className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              {checkingUpdate ? (isEn ? 'Checking…' : '检查中…') : isEn ? 'Check Updates' : '检查更新'}
+            </button>
+          )}
         </div>
 
-        {updateInfo?.hasUpdate && (
+        {!isChromeWebStoreBuild() && updateInfo?.hasUpdate && (
           <div className="space-y-2 rounded-lg bg-emerald-50/80 px-2.5 py-2 text-[11px] text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
             <p className="flex items-center gap-1 font-medium">
               <ArrowUpCircle className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -957,9 +964,12 @@ export function SettingsView({
         <p>
           {isEn ? (
             <>
-              Google AI Hub runs 100% locally in your browser. It never reads passwords or cookies
-              and never uploads account or usage data (update checks only fetch version metadata
-              from GitHub Releases). Everything is stored locally in
+              Quota Hub for Google AI runs 100% locally in your browser. It never reads passwords or
+              cookies and never uploads account or usage data
+              {!isChromeWebStoreBuild()
+                ? ' (update checks only fetch version metadata from GitHub Releases)'
+                : ''}
+              . Everything is stored locally in
               <code className="mx-0.5 rounded bg-emerald-100 px-1 py-0.5 dark:bg-emerald-900/60">
                 chrome.storage.local
               </code>
@@ -967,7 +977,11 @@ export function SettingsView({
             </>
           ) : (
             <>
-              Google AI Hub 完全在您的浏览器本地运行，不读取密码或 Cookie，绝不上传任何账号或用量数据（仅检查更新时只读访问 GitHub Releases 版本号），所有数据仅保存在
+              Quota Hub for Google AI 完全在您的浏览器本地运行，不读取密码或 Cookie，绝不上传任何账号或用量数据
+              {!isChromeWebStoreBuild()
+                ? '（仅检查更新时只读访问 GitHub Releases 版本号）'
+                : ''}
+              ，所有数据仅保存在
               <code className="mx-0.5 rounded bg-emerald-100 px-1 py-0.5 dark:bg-emerald-900/60">
                 chrome.storage.local
               </code>

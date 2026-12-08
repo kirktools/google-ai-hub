@@ -1,8 +1,8 @@
 {
   "extName": {
-    "message": "Google AI Hub — Google AI Quota & Usage Dashboard"
+    "message": "Quota Hub for Google AI"
   },
   "extDescription": {
-    "message": "Local-first dashboard for Google AI subscriptions & quotas. Auto-detects your plan, one-click silent sync, zero credentials, zero uploads."
+    "message": "Local-first dashboard for Google AI plans & quotas. Auto-detects tier, one-click silent sync, zero credentials, zero uploads."
   }
 }

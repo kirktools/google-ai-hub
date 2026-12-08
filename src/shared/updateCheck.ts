@@ -59,6 +59,15 @@ export interface UpdateCheckResult {
   dismissed: boolean;
 }
 
+export function isChromeWebStoreBuild(): boolean {
+  try {
+    const updateUrl = chrome.runtime.getManifest().update_url;
+    return typeof updateUrl === 'string' && updateUrl.includes('clients2.google.com');
+  } catch {
+    return false;
+  }
+}
+
 export function getCurrentExtensionVersion(): string {
   try {
     return chrome.runtime.getManifest().version || '0.0.0';
@@ -205,6 +214,9 @@ async function fetchFromGithubReleasesFallback(
  * 2. 若清单暂不可达，回退读取 GitHub Releases latest（严格校验 vX.Y.Z 与固定文件名 google-ai-hub-chrome.zip）。
  */
 export async function checkForUpdate(force = false): Promise<UpdateCheckResult | null> {
+  if (isChromeWebStoreBuild()) {
+    return null;
+  }
   const cached = await readCache();
   if (!force && cached && Date.now() - cached.checkedAt < UPDATE_CHECK_TTL_MS) {
     return toResult(cached);
