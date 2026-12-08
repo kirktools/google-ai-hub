@@ -1,9 +1,27 @@
 import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
+function siteDevRedirect(): Plugin {
+  return {
+    name: 'site-dev-redirect',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const [pathname, search] = (req.url || '/').split('?');
+        if (pathname === '/' || pathname === '/site') {
+          res.statusCode = 302;
+          res.setHeader('Location', search ? `/site/?${search}` : '/site/');
+          res.end();
+          return;
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), siteDevRedirect()],
   base: './',
   build: {
     outDir: 'dist',

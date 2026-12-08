@@ -44,8 +44,132 @@ import {
   ShowUsagePaceContext,
 } from './components/cards/UsageBar';
 
+const hasExtensionRuntime =
+  typeof chrome !== 'undefined' && Boolean(chrome.storage?.local && chrome.runtime?.sendMessage);
+
+function createLocalPreviewState(): HubStorageState {
+  const base = createInitialState();
+  const now = Date.now();
+  const params = new URLSearchParams(window.location.search);
+  const langParam = params.get('lang');
+  const themeParam = params.get('theme');
+  if (langParam === 'zh' || langParam === 'en') {
+    base.settings.language = langParam;
+  }
+  if (themeParam === 'light' || themeParam === 'dark') {
+    base.settings.theme = themeParam;
+  }
+  const resetDay = ((new Date().getDate() + 4 - 1) % 28) + 1;
+  base.planDetection = {
+    detectedPlanId: 'pro',
+    detectedPlanRawName: 'Google AI Pro',
+    detectedResetDay: resetDay,
+    detectedAt: now,
+  };
+  base.syncProgress.lastSyncedAt = now;
+  base.benefits.antigravity = {
+    ...base.benefits.antigravity,
+    source: 'auto',
+    status: 'synced',
+    updatedAt: now,
+    metrics: {
+      primaryText: 'Gemini 模型：5 小时剩 68% · 每周剩 34%',
+      percent: 32,
+      secondaryPercent: 66,
+      resetInfo: '5h 重置：3 小时后 · 每周重置：3 天 12 小时后',
+      extraBars: [
+        { label: 'Claude / GPT 5 小时窗口已用', percent: 8 },
+        { label: 'Claude / GPT 每周限额已用', percent: 14 },
+      ],
+      secondaryResetInfo: '5h 重置：4 小时 20 分后 · 每周重置：5 天 6 小时后',
+    },
+  };
+  base.benefits.gemini = {
+    ...base.benefits.gemini,
+    source: 'auto',
+    status: 'synced',
+    updatedAt: now,
+    metrics: {
+      primaryText: 'Gemini Pro & Deep Research 已激活',
+      secondaryText: '网页 / App / 桌面端共享额度',
+      percent: 40,
+      secondaryPercent: 4,
+      resetInfo: '5h 重置：2 小时 45 分后 · 每周重置：4 天 8 小时后',
+    },
+  };
+  base.benefits.google_one = {
+    ...base.benefits.google_one,
+    source: 'auto',
+    status: 'synced',
+    updatedAt: now,
+    metrics: {
+      primaryText: '已用 400 GB / 5 TB',
+      secondaryText: 'AI Credits：剩余 820 / 1,000 点',
+      percent: 8,
+      secondaryPercent: 18,
+      remainingValue: 820,
+      totalValue: 1000,
+      unit: '点',
+    },
+  };
+  base.benefits.ai_studio = {
+    ...base.benefits.ai_studio,
+    source: 'auto',
+    status: 'synced',
+    updatedAt: now,
+    metrics: {
+      primaryText: 'Cloud 赠金余额 $208.00 / $300.00',
+      percent: 31,
+      remainingValue: 208,
+      totalValue: 300,
+      unit: 'USD',
+    },
+  };
+  base.benefits.flow = {
+    ...base.benefits.flow,
+    source: 'auto',
+    status: 'synced',
+    updatedAt: now,
+    metrics: {
+      primaryText: '总可用 780 点（月度 730 + 今日 50）',
+      percent: 27,
+      secondaryPercent: 0,
+      remainingValue: 730,
+      totalValue: 1000,
+      unit: '点',
+    },
+  };
+  base.benefits.colab = {
+    ...base.benefits.colab,
+    source: 'auto',
+    status: 'synced',
+    updatedAt: now,
+    metrics: {
+      primaryText: '剩余 142 / 200 Compute Units',
+      percent: 29,
+      remainingValue: 142,
+      totalValue: 200,
+      unit: 'CU',
+    },
+  };
+  base.benefits.notebooklm = {
+    ...base.benefits.notebooklm,
+    source: 'auto',
+    status: 'synced',
+    updatedAt: now,
+    metrics: {
+      primaryText: '当前窗口剩 84% · 每周限额剩 92%',
+      percent: 16,
+      secondaryPercent: 8,
+    },
+  };
+  return base;
+}
+
 export function App() {
-  const [state, setState] = useState<HubStorageState>(() => createInitialState());
+  const [state, setState] = useState<HubStorageState>(() =>
+    hasExtensionRuntime ? createInitialState() : createLocalPreviewState()
+  );
   const [view, setView] = useState<'dashboard' | 'settings'>('dashboard');
   const [calibratingId, setCalibratingId] = useState<BenefitId | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -67,6 +191,16 @@ export function App() {
 
   // 初始化读取、storage 变更订阅，以及「从未同步过」时自动触发首次同步
   useEffect(() => {
+    if (!hasExtensionRuntime) {
+      const scrollPx = Number(new URLSearchParams(window.location.search).get('scroll') || '0');
+      if (scrollPx > 0) {
+        requestAnimationFrame(() => {
+          document.querySelector('main')?.scrollTo({ top: scrollPx });
+        });
+      }
+      return;
+    }
+
     void loadState().then((loaded) => {
       setState(loaded);
       if (
@@ -103,6 +237,7 @@ export function App() {
 
   // 启动时低频静默检查 GitHub Releases 新版本（12 小时缓存）
   useEffect(() => {
+    if (!hasExtensionRuntime) return;
     void checkForUpdate(false).then((res) => {
       if (res) setUpdateInfo(res);
     });
@@ -156,6 +291,10 @@ export function App() {
   }, [activePlan, benefitCatalog, daysUntilReset, state.benefits, state.settings.wasteAlertEnabled]);
 
   const handleUpdateSettings = async (patch: Partial<UserSettings>) => {
+    if (!hasExtensionRuntime) {
+      setState((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
+      return;
+    }
     const next = await updateSettings(patch);
     setState(next);
   };
@@ -170,6 +309,14 @@ export function App() {
   };
 
   const handleSyncAll = async () => {
+    if (!hasExtensionRuntime) {
+      showToast(isEn ? 'Preview mode — simulated sync complete' : '本地预览模式 · 已模拟完成同步');
+      setState((prev) => ({
+        ...prev,
+        syncProgress: { ...prev.syncProgress, lastSyncedAt: Date.now() },
+      }));
+      return;
+    }
     try {
       const res = (await chrome.runtime.sendMessage({
         type: 'SYNC_ALL',
@@ -191,6 +338,10 @@ export function App() {
   };
 
   const handleSyncSingle = async (benefitId: SyncableBenefitId) => {
+    if (!hasExtensionRuntime) {
+      showToast(isEn ? 'Preview mode — single card refreshed' : '本地预览模式 · 已模拟单项刷新');
+      return;
+    }
     try {
       const res = (await chrome.runtime.sendMessage({
         type: 'SYNC_SINGLE',
@@ -206,6 +357,10 @@ export function App() {
 
   const handleOpenSite = (benefitId: BenefitId) => {
     const url = buildAccountUrl(benefitId);
+    if (!hasExtensionRuntime) {
+      window.open(url, '_blank', 'noopener');
+      return;
+    }
     void chrome.tabs.create({ url });
   };
 
@@ -252,7 +407,7 @@ export function App() {
 
   return (
     <LocaleContext.Provider value={locale}>
-    <div className="flex min-h-[520px] max-h-[600px] w-[400px] flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex min-h-[520px] max-h-[600px] w-[400px] flex-col bg-[#f5f5f7] text-[#1d1d1f] transition-colors duration-200 dark:bg-black dark:text-[#f5f5f7]">
       <Header
         plan={activePlan}
         planSource={planSource}
@@ -272,7 +427,7 @@ export function App() {
       />
 
       {toast && (
-        <div className="mx-4 mt-2.5 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-md dark:bg-indigo-600">
+        <div className="mx-3.5 mt-2.5 rounded-full bg-[#1d1d1f] px-3.5 py-2 text-center text-xs font-medium text-white shadow-md dark:bg-[#2997ff]">
           {toast}
         </div>
       )}

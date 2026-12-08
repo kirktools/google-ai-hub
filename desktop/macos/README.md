@@ -1,5 +1,9 @@
 # Google AI Hub — macOS 菜单栏应用
 
+<div align="center">
+  <img src="../../docs/media/desktop-macos-showcase.png" alt="Google AI Hub macOS 菜单栏应用预览" width="100%" />
+</div>
+
 > [!WARNING]
 > 下载包使用 ad-hoc 签名。首次打开或更新后，macOS 可能要求在「隐私与安全性」确认打开。
 

@@ -1,5 +1,9 @@
 # Google AI Hub — Antigravity (AGY) MCP App 插件
 
+<div align="center">
+  <img src="../docs/media/desktop-agy-showcase.png" alt="Google AI Hub Antigravity 插件全页与侧边栏预览" width="100%" />
+</div>
+
 Google AI 订阅权益与额度汇总的 Antigravity MCP App 插件，支持：
 - **左侧导航栏全页入口（`global`）** 与 **右侧边栏入口（`aux_pane`）**
 - **优先本机 `agy usage --json` 数据源**：Antigravity 卡片优先直接读取本机 `agy` CLI 实时额度（默认 30 分钟后台刷新），未安装或未登录时自动兜底回 Chrome 快照

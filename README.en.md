@@ -16,14 +16,21 @@
 
 </div>
 
-<details>
-<summary>Watch walkthrough GIF (One-click sync · 7 platforms · Dark mode · Auto EN/中文)</summary>
+---
+
+## Walkthrough & Theme Preview
 
 <div align="center">
-  <img src="docs/media/demo-walkthrough.gif" alt="Google AI Hub Walkthrough GIF" width="680" />
+  <img src="docs/media/demo-walkthrough.gif" alt="Google AI Hub Walkthrough GIF" width="760" />
+  <br />
+  <sub>One-click silent sync · 7 platforms with pace markers · Light & Dark themes · Auto EN / 中文</sub>
 </div>
 
-</details>
+<br />
+
+| Simplified Chinese · Light Mode | English (Auto) · Dark Mode |
+| :---: | :---: |
+| <img src="docs/media/dashboard-zh-light.png" alt="Simplified Chinese Light Mode Dashboard" width="380" /> | <img src="docs/media/dashboard-en-dark.png" alt="English Dark Mode Dashboard" width="380" /> |
 
 ---
 
@@ -82,10 +89,11 @@ Please install Google AI Hub following https://kirktools.github.io/google-ai-hub
 
 Both companions read local **Antigravity** usage directly via `agy usage --json` (with Chrome snapshot fallback) and can merge all 7 platforms via opt-in local desktop sharing:
 
-| Companion | Best For | Install |
-| :--- | :--- | :--- |
-| **macOS Menu Bar App** | Live menu bar summary, AGY active breathing indicator, full popover dashboard | [Download DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS Guide](desktop/macos/README.md) |
-| **Antigravity (AGY) Plugin** | Full-page or side-pane dashboard right inside Antigravity with lifecycle hooks | `agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin` · [AGY Guide](agy-plugin/README.md) |
+| macOS Menu Bar App | Antigravity (AGY) Plugin |
+| :---: | :---: |
+| <img src="docs/media/desktop-macos-showcase.png" alt="macOS Menu Bar App Preview" width="460" /> | <img src="docs/media/desktop-agy-showcase.png" alt="Antigravity AGY Plugin Preview" width="460" /> |
+| Live menu bar summary, AGY active breathing dot & popover | Full-page (`global`) & chat side-pane (`aux_pane`) views |
+| [Download DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS Guide](desktop/macos/README.md) | `agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin` · [AGY Guide](agy-plugin/README.md) |
 
 ### Build from Source
 

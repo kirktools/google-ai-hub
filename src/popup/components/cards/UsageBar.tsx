@@ -90,7 +90,7 @@ export function UsageBar({
               className={`mr-1 font-medium tabular-nums ${
                 isOverdraft
                   ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-slate-500 dark:text-slate-400'
+                  : 'text-emerald-600 dark:text-emerald-400'
               }`}
               title={
                 locale === 'en'
@@ -108,7 +108,7 @@ export function UsageBar({
                   : '预留'}
             </span>
           )}
-          <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+          <span className="font-semibold tabular-nums text-[#1d1d1f] dark:text-[#f5f5f7]">
             {locale === 'en'
               ? mode === 'remaining'
                 ? `${remaining}% left · ${clamped}% used`
@@ -119,15 +119,15 @@ export function UsageBar({
           </span>
         </div>
       </div>
-      <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.1]">
         <div
-          className={`h-full rounded-full bg-gradient-to-r transition-all duration-300 ${barClass}`}
+          className={`h-full rounded-full bg-gradient-to-r transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${barClass}`}
           style={{ width: `${Math.max(displayPercent > 0 ? 4 : 0, displayPercent)}%` }}
         />
         {paceTickPercent !== null && paceTickPercent > 1 && paceTickPercent < 99 && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 h-full w-[2px] -translate-x-1/2 bg-slate-900/55 dark:bg-white/80"
+            className="pointer-events-none absolute top-0 h-full w-[2px] -translate-x-1/2 bg-black/55 dark:bg-white/85"
             style={{ left: `${paceTickPercent}%` }}
           />
         )}

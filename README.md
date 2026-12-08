@@ -16,14 +16,21 @@
 
 </div>
 
-<details>
-<summary>查看交互演示动图（一键同步 · 7 大平台 · 深色主题 · 中英文自动适配）</summary>
+---
+
+## 交互演示与双主题预览
 
 <div align="center">
-  <img src="docs/media/demo-walkthrough.gif" alt="Google AI Hub 交互演示 GIF" width="680" />
+  <img src="docs/media/demo-walkthrough.gif" alt="Google AI Hub 交互演示动图" width="760" />
+  <br />
+  <sub>一键静默同步 · 7 大平台余量与节奏刻度 · 浅色 / 深色主题 · 中英文自动适配</sub>
 </div>
 
-</details>
+<br />
+
+| 简体中文 · 浅色模式 | English (Auto) · 深色模式 |
+| :---: | :---: |
+| <img src="docs/media/dashboard-zh-light.png" alt="简体中文浅色看板" width="380" /> | <img src="docs/media/dashboard-en-dark.png" alt="English 深色看板" width="380" /> |
 
 ---
 
@@ -82,10 +89,11 @@
 
 Chrome 扩展负责采集 Google One、AI Studio / Cloud 赠金、Flow、Colab、Gemini Apps、NotebookLM 等全部平台并生成本地快照。下面两种桌面看板都支持**优先通过本机 `agy usage --json` 实时读取 Antigravity 额度**（默认 30 分钟自动刷新，未安装/未登录时自动兜底 Chrome 快照），并配合 AGY 生命周期钩子提供**运行中呼吸提示**与对话结束异步刷新：
 
-| 看板 | 适用场景 | 下载与安装 |
-| :--- | :--- | :--- |
-| **macOS 菜单栏 App** | 随时看额度摘要与 AGY 运行呼吸态，点击菜单栏图标查看完整看板 | [下载 DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS 安装说明](desktop/macos/README.md) |
-| **Antigravity（AGY）插件** | 在 Antigravity 的全页或会话侧边栏查看用量，内置生命周期钩子 | `agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin` · [AGY 安装说明](agy-plugin/README.md) |
+| macOS 菜单栏 App | Antigravity（AGY）插件 |
+| :---: | :---: |
+| <img src="docs/media/desktop-macos-showcase.png" alt="macOS 菜单栏 App 预览" width="460" /> | <img src="docs/media/desktop-agy-showcase.png" alt="Antigravity AGY 插件预览" width="460" /> |
+| 驻留系统菜单栏，随时查看额度与 AGY 呼吸提示 | 全页（`global`）与对话侧边栏（`aux_pane`）双形态 |
+| [下载 DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS 安装说明](desktop/macos/README.md) | `agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin` · [AGY 安装说明](agy-plugin/README.md) |
 
 首次绑定或更换 Chrome 扩展时，从当前 Chrome 扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」。在 macOS 菜单栏 App 中确认即完成桥接注册，再回到同一个扩展开启共享；共享已开启时，点击「发布快照」。AGY 插件开箱即看本机 Antigravity 额度与运行态呼吸提示，复用上述绑定后即可合并查看全部 7 个平台。
 
