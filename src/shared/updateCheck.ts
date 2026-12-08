@@ -1,3 +1,5 @@
+import type { Locale } from './i18n';
+
 const VERSIONS_MANIFEST_URL =
   'https://kirktools.github.io/google-ai-hub/versions.json';
 const RELEASES_API_URL =
@@ -10,7 +12,13 @@ export const LATEST_ZIP_URL =
 export const RELEASES_PAGE_URL =
   'https://github.com/kirktools/google-ai-hub/releases/latest';
 
-export function buildAiUpdatePrompt(downloadUrl = LATEST_ZIP_URL): string {
+export function buildAiUpdatePrompt(
+  downloadUrl = LATEST_ZIP_URL,
+  locale: Locale = 'zh'
+): string {
+  if (locale === 'en') {
+    return `Please download the latest Google AI Hub extension from ${downloadUrl}, extract it to overwrite my existing google-ai-hub folder (keep the same folder path so local data is preserved), then help me open chrome://extensions/ and reload the extension (if browser security prevents clicking, guide me to click reload).`;
+  }
   return `请帮我下载最新版 Google AI Hub 扩展 ${downloadUrl}，解压并覆盖我本地原有的 google-ai-hub 扩展目录（保持原目录路径不变以保留本地数据），然后帮我打开 Chrome 的 chrome://extensions/ 并刷新该扩展（若受浏览器安全限制无法自动点击，请指引我点一下刷新）。`;
 }
 

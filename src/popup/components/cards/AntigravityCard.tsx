@@ -1,10 +1,21 @@
 import { Terminal } from 'lucide-react';
+import { localizeMetricText, useLocale, type Locale } from '../../../shared/i18n';
 import { computeUsagePace } from '../../../shared/pace';
 import { CardShell } from './CardShell';
 import { UsageBar } from './UsageBar';
 import type { PlatformCardProps } from './types';
 
-function formatAntigravityReset(raw: string): string {
+function formatAntigravityReset(raw: string, locale: Locale): string {
+  if (locale === 'en') {
+    return (localizeMetricText(raw, 'en') ?? raw)
+      .replace(/\b(\d+)\s*days?\b/gi, '$1d')
+      .replace(/\b(\d+)\s*hours?\b/gi, '$1h')
+      .replace(/\b(\d+)\s*minutes?\b/gi, '$1m')
+      .replace(/\b(\d+)\s*seconds?\b/gi, '$1s')
+      .replace(/\s*,\s*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
   return raw
     .replace(/5h\s*窗口\s*/g, '5h 重置：')
     .replace(/每周限额\s*/g, '每周重置：')
@@ -46,8 +57,10 @@ function stripGroupPrefix(label: string): string {
 
 export function AntigravityCard(props: PlatformCardProps) {
   const { planMeta, record } = props;
-  const primaryText = record.metrics.primaryText || planMeta.defaultSummary;
-  const secondaryText = record.metrics.secondaryText || planMeta.defaultSecondary;
+  const locale = useLocale();
+  const isEn = locale === 'en';
+  const primaryText = localizeMetricText(record.metrics.primaryText, locale) || planMeta.defaultSummary;
+  const secondaryText = localizeMetricText(record.metrics.secondaryText, locale) || planMeta.defaultSecondary;
   const extraBars =
     record.metrics.extraBars && record.metrics.extraBars.length > 0
       ? record.metrics.extraBars
@@ -81,11 +94,11 @@ export function AntigravityCard(props: PlatformCardProps) {
       {hasGeminiBars && (
         <div className="space-y-1.5">
           <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-            Gemini 模型
+            {isEn ? 'Gemini Models' : 'Gemini 模型'}
           </p>
           {typeof record.metrics.percent === 'number' && (
             <UsageBar
-              label="5 小时窗口已用"
+              label={isEn ? '5h Window Used' : '5 小时窗口已用'}
               percent={record.metrics.percent}
               pace={computeUsagePace(
                 record.metrics.percent,
@@ -97,7 +110,7 @@ export function AntigravityCard(props: PlatformCardProps) {
           )}
           {typeof record.metrics.secondaryPercent === 'number' && (
             <UsageBar
-              label="每周限额已用"
+              label={isEn ? 'Weekly Limit Used' : '每周限额已用'}
               percent={record.metrics.secondaryPercent}
               pace={computeUsagePace(
                 record.metrics.secondaryPercent,
@@ -109,7 +122,7 @@ export function AntigravityCard(props: PlatformCardProps) {
           )}
           {record.metrics.resetInfo && (
             <p className="pt-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-              {formatAntigravityReset(record.metrics.resetInfo)}
+              {formatAntigravityReset(record.metrics.resetInfo, locale)}
             </p>
           )}
         </div>
@@ -121,15 +134,20 @@ export function AntigravityCard(props: PlatformCardProps) {
           className={`space-y-1.5 ${hasGeminiBars ? 'border-t border-slate-100 pt-2.5 dark:border-slate-800/80' : ''}`}
         >
           <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-            Claude / GPT 模型
+            {isEn ? 'Claude / GPT Models' : 'Claude / GPT 模型'}
           </p>
           {extraBars.map((bar) => {
             const clean = stripGroupPrefix(bar.label);
             const kind = /每周|weekly/i.test(clean) ? 'weekly' : '5h';
+            const displayBarLabel = isEn
+              ? kind === 'weekly'
+                ? 'Weekly Limit Used'
+                : '5h Window Used'
+              : clean;
             return (
               <UsageBar
                 key={bar.label}
-                label={clean}
+                label={displayBarLabel}
                 percent={bar.percent}
                 pace={computeUsagePace(
                   bar.percent,
@@ -142,7 +160,7 @@ export function AntigravityCard(props: PlatformCardProps) {
           })}
           {record.metrics.secondaryResetInfo && (
             <p className="pt-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-              {formatAntigravityReset(record.metrics.secondaryResetInfo)}
+              {formatAntigravityReset(record.metrics.secondaryResetInfo, locale)}
             </p>
           )}
         </div>

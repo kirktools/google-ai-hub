@@ -8,6 +8,7 @@ import {
   Gift,
   MinusCircle,
 } from 'lucide-react';
+import { useLocale } from '../../shared/i18n';
 import type { EcosystemPerk } from '../../shared/plans';
 
 interface EcosystemCardProps {
@@ -31,6 +32,7 @@ export function EcosystemCard({
   onMoveDown,
   onOpenBenefits,
 }: EcosystemCardProps) {
+  const isEn = useLocale() === 'en';
   const includedCount = perks.filter((p) => p.included).length;
 
   return (
@@ -47,15 +49,17 @@ export function EcosystemCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <h2 className="truncate text-[13px] font-semibold text-slate-900 dark:text-slate-100">
-                生态附加福利
+                {isEn ? 'Ecosystem Perks' : '生态附加福利'}
               </h2>
               <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                已含 {includedCount}/{perks.length}
+                {isEn ? `${includedCount}/${perks.length} included` : `已含 ${includedCount}/${perks.length}`}
               </span>
             </div>
             {collapsed && (
               <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                Workspace AI、YouTube Premium、家庭组共享等
+                {isEn
+                  ? 'Workspace AI, YouTube Premium, Family Sharing & more'
+                  : 'Workspace AI、YouTube Premium、家庭组共享等'}
               </p>
             )}
           </div>
@@ -73,7 +77,7 @@ export function EcosystemCard({
             type="button"
             disabled={!canMoveUp}
             onClick={onMoveUp}
-            title="上移卡片"
+            title={isEn ? 'Move card up' : '上移卡片'}
             className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <ArrowUp className="h-3 w-3" />
@@ -82,7 +86,7 @@ export function EcosystemCard({
             type="button"
             disabled={!canMoveDown}
             onClick={onMoveDown}
-            title="下移卡片"
+            title={isEn ? 'Move card down' : '下移卡片'}
             className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <ArrowDown className="h-3 w-3" />
@@ -125,7 +129,7 @@ export function EcosystemCard({
               onClick={onOpenBenefits}
               className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-indigo-950 dark:hover:text-indigo-300"
             >
-              前往 Google One 福利页
+              {isEn ? 'Open Google One Benefits' : '前往 Google One 福利页'}
               <ExternalLink className="h-3 w-3" />
             </button>
           </div>

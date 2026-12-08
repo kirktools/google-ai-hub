@@ -29,6 +29,7 @@
         <a href="#install">安装指南</a>
         <a href="https://github.com/kirktools/google-ai-hub">GitHub</a>
         <a class="nav-llm" href="llms.txt">LLM</a>
+        <button id="lang-toggle" class="nav-llm" type="button" style="cursor:pointer;background:transparent;" aria-label="Switch language">EN</button>
       </nav>
     </div>
   </header>
@@ -51,7 +52,7 @@
             </a>
           </div>
           <p class="meta">
-            支持 Chrome / Edge / Arc / Brave · 简体中文界面 · 零第三方数据上传 · MIT 协议
+            支持 Chrome / Edge / Arc / Brave · 中英文自动适配 · 零第三方数据上传 · MIT 协议
           </p>
 
           <div class="ai-prompt-box">
@@ -350,6 +351,11 @@
               <td>开启桌面共享时，将套餐与用量写入本机快照</td>
               <td>默认关闭。快照仅供桌面看板读取，不含账号标签、邮箱、备注或凭据</td>
             </tr>
+            <tr>
+              <td><code>antigravity-background.js</code>（<code>world: "MAIN"</code>）</td>
+              <td>仅在扩展自行打开的后台同步临时标签页（<code>/remote#google-ai-hub-background-sync</code> 且处于隐藏状态）中标记页面可见，使 Antigravity 用量面板完成渲染初始化</td>
+              <td>仅限 <code>antigravity.google.com/remote*</code>，不影响正常访问页面，不拦截网络请求，全文 11 行可审计</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -508,6 +514,136 @@
         }
       })
       .catch(() => { /* 保留 Release 列表链接 */ });
+
+    // 自动识别浏览器语言（支持 ?lang=en / ?lang=zh 与手动切换）
+    (function initSiteI18n() {
+      const toggleBtn = document.getElementById('lang-toggle');
+      const STORAGE_KEY = 'google_ai_hub_site_lang';
+      const urlLang = new URLSearchParams(location.search).get('lang');
+      const savedLang = (() => {
+        try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
+      })();
+      const sysLang = ((navigator.languages && navigator.languages[0]) || navigator.language || 'en')
+        .toLowerCase()
+        .startsWith('zh') ? 'zh' : 'en';
+      let currentLang = (urlLang === 'en' || urlLang === 'zh')
+        ? urlLang
+        : (savedLang === 'en' || savedLang === 'zh' ? savedLang : sysLang);
+
+      const zhSnapshots = new Map();
+      const EN_MAP = [
+        ['.nav a[href="#features"]', 'Features'],
+        ['.nav a[href="#desktop"]', 'Desktop'],
+        ['.nav a[href="#privacy"]', 'Security'],
+        ['.nav a[href="#install"]', 'Install'],
+        ['.hero-copy .badge', 'Chrome Manifest V3 · Open Source · 100% Local'],
+        ['.hero-copy h1', 'All your Google AI subscription quotas, unified in one clean dashboard'],
+        ['.hero-copy .lead', 'No passwords or API keys required. Google AI Hub reuses your existing Chrome Google session, auto-detects your plan (Plus / Pro / Ultra), silently syncs 7 Google AI platforms in one click, and refreshes hourly so credits never expire unused.'],
+        ['.hero-copy .btn-primary', 'Download Chrome Extension (ZIP)'],
+        ['.hero-copy .btn-secondary', 'Install Guide'],
+        ['.hero-copy .meta', 'Chrome / Edge / Arc / Brave · Auto EN/中文 · Zero Uploads · MIT License'],
+        ['.ai-prompt-head span', 'Let an AI assistant install it'],
+        ['[data-copy-prompt="ai-install-prompt"]', 'Copy Prompt'],
+        ['#ai-install-prompt', 'Please install Google AI Hub following https://kirktools.github.io/google-ai-hub/install.md. Install the Chrome extension by default; only set up the macOS app or AGY plugin if I explicitly ask. If you cannot fetch the guide, download https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip, extract it to a permanent folder, and guide me to load the folder containing manifest.json in chrome://extensions/. Let me handle any browser or OS confirmation dialogs.'],
+        ['.ai-guide-link', 'Read AI install guide'],
+        ['.hero-companions span', 'Also available on desktop'],
+        ['#desktop h2', 'Optional Desktop Companions'],
+        ['#features h2', 'Key Features'],
+        ['#features .section-desc', 'Built for Google AI subscribers — lightweight, gentle, and ready out of the box.'],
+        ['#privacy h2', 'Security & Privacy Boundaries'],
+        ['#privacy .section-desc', '100% open-source and transparent, following strict minimal permissions so your data never leaves your machine.'],
+        ['#install h2', 'Quick Install'],
+        ['#install .section-desc', 'The Chrome extension handles syncing and works standalone. Prebuilt ZIP requires no Node.js.'],
+        ['.site-footer p:first-child', 'Google AI Hub · Free & Open Source (MIT License) · 100% Local, Zero Uploads'],
+        ['.site-footer p:last-child', 'Independent open-source tool, not affiliated with Google LLC.'],
+      ];
+
+      const EN_LISTS = [
+        ['#features .card h3', [
+          'Auto Plan Detection, Zero Setup',
+          'One-Click Silent Sync + Hourly Refresh',
+          '7 Google AI Platforms + Ecosystem Perks',
+          'Usage Pace, Anti-Waste Alerts & Backup',
+        ]],
+        ['#features .card p', [
+          'Automatically detects Free / AI Plus / AI Pro / AI Ultra (5x / 20x) and your monthly reset day from Google One, with manual override in Settings.',
+          'Reuses open matching tabs or a single background tab and closes temporary tabs right away. Hourly refresh + 3-minute cooldown.',
+          'Unified cards for Google One, Cloud credits, Flow, Colab Compute Units, Gemini, NotebookLM, Antigravity (Gemini & Claude/GPT), and Ecosystem perks.',
+          'Linear pace markers highlight reserve vs. ahead usage, plus a reminder within 5 days of reset, Light/Dark themes, and local JSON backup.',
+        ]],
+        ['#privacy .perm-table thead th', ['Permission / Script', 'Purpose', 'Security Boundary']],
+        ['#privacy .perm-table tbody tr td:nth-child(2)', [
+          'Store synced quotas, manual calibrations, and UI preferences in chrome.storage.local',
+          'Reuse matching whitelisted tabs or one temporary background tab, closing it right after sync',
+          'Low-frequency scheduled refresh (minimum 1 hour, can be disabled anytime)',
+          'Visible text parsing only on Google One, Cloud Billing, Builders Hub, AI Studio, Flow/Labs, Colab, Gemini, NotebookLM, and Antigravity',
+          'Write a sanitized local snapshot when optional Desktop Sharing is enabled',
+          'Activates only on temporary background sync tabs (/remote#google-ai-hub-background-sync while hidden) so Antigravity renders its usage panel',
+        ]],
+        ['#privacy .perm-table tbody tr td:nth-child(3)', [
+          'Zero telemetry or external uploads; all data stays on your device',
+          'Never enumerates or reads unrelated tabs or browsing history',
+          'No high-frequency polling',
+          'Never requests <all_urls>, cookies, or passwords',
+          'Disabled by default; snapshot excludes account labels, emails, notes, and credentials',
+          'Restricted to antigravity.google.com/remote*; ignores normal tabs, never intercepts network traffic (11 lines, auditable)',
+        ]],
+        ['#install .steps .card h3', [
+          'Download & Extract ZIP',
+          'Load Unpacked in Chrome',
+          'Pin Icon & Auto-Sync',
+        ]],
+        ['#install .steps .card p', [
+          'Download google-ai-hub-chrome.zip and extract it to a permanent folder (developers can also run pnpm install && pnpm build from source).',
+          'Open chrome://extensions/, turn on Developer mode, click Load unpacked, and pick the folder containing manifest.json.',
+          'Pin Google AI Hub to the toolbar. Opening it auto-detects your plan and syncs all 7 platforms silently, then refreshes hourly.',
+        ]],
+      ];
+
+      function snapshotZh() {
+        for (const [sel] of EN_MAP) {
+          const el = document.querySelector(sel);
+          if (el && !zhSnapshots.has(sel)) zhSnapshots.set(sel, el.textContent);
+        }
+        for (const [sel] of EN_LISTS) {
+          const els = [...document.querySelectorAll(sel)];
+          if (els.length && !zhSnapshots.has(sel)) {
+            zhSnapshots.set(sel, els.map(e => e.textContent));
+          }
+        }
+      }
+
+      function applyLang(lang) {
+        snapshotZh();
+        currentLang = lang;
+        document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+        document.title = lang === 'en'
+          ? 'Google AI Hub — Local-First Google AI Quota & Usage Dashboard'
+          : 'Google AI Hub — 纯本地 Google AI 权益与用量汇总看板';
+        if (toggleBtn) toggleBtn.textContent = lang === 'en' ? '中文' : 'EN';
+        for (const [sel, enText] of EN_MAP) {
+          const el = document.querySelector(sel);
+          if (!el) continue;
+          el.textContent = lang === 'en' ? enText : (zhSnapshots.get(sel) ?? el.textContent);
+        }
+        for (const [sel, enItems] of EN_LISTS) {
+          const els = [...document.querySelectorAll(sel)];
+          const zhItems = zhSnapshots.get(sel) || [];
+          els.forEach((el, i) => {
+            el.textContent = lang === 'en' ? (enItems[i] ?? el.textContent) : (zhItems[i] ?? el.textContent);
+          });
+        }
+      }
+
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+          const next = currentLang === 'en' ? 'zh' : 'en';
+          try { localStorage.setItem(STORAGE_KEY, next); } catch {}
+          applyLang(next);
+        });
+      }
+      applyLang(currentLang);
+    })();
   </script>
 </body>
 </html>

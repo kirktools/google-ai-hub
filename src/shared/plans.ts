@@ -1,3 +1,4 @@
+import type { Locale } from './i18n';
 import type { BenefitId, PlanId, SyncableBenefitId } from './types';
 
 export interface BenefitPlanMeta {
@@ -450,3 +451,198 @@ export const PLAN_LIST: PlanDefinition[] = [
   PLAN_DEFINITIONS.ultra_5x,
   PLAN_DEFINITIONS.ultra_20x,
 ];
+
+const BENEFIT_CATALOG_EN_TEXT: Record<
+  BenefitId,
+  Pick<BenefitCatalogItem, 'title' | 'subtitle' | 'openLabel' | 'claimLabel'>
+> = {
+  google_one: {
+    title: 'Google One Storage & AI Credits',
+    subtitle: 'Plan detection, cloud storage & monthly AI Credits',
+    openLabel: 'Open Google One',
+  },
+  ai_studio: {
+    title: 'Google AI Studio / Cloud Credits',
+    subtitle: 'Cloud billing credits & monthly Developer credit',
+    openLabel: 'Open Billing',
+    claimLabel: 'Claim on Google Builders Hub',
+  },
+  flow: {
+    title: 'Google Flow',
+    subtitle: 'Monthly Veo video/image/music credits & daily bonus',
+    openLabel: 'View Credits',
+  },
+  colab: {
+    title: 'Google Colab',
+    subtitle: 'Monthly GPU / TPU Compute Units balance',
+    openLabel: 'Open Colab',
+  },
+  gemini: {
+    title: 'Google Gemini Apps',
+    subtitle: 'Flagship models & Deep Research (shared across web / app / desktop)',
+    openLabel: 'Open Usage',
+  },
+  notebooklm: {
+    title: 'NotebookLM',
+    subtitle: 'Higher notebook limits, sources & Audio Overviews',
+    openLabel: 'Open NotebookLM',
+  },
+  antigravity: {
+    title: 'Google Antigravity',
+    subtitle: 'AI coding agent quotas (Gemini & Claude/GPT 5h + weekly)',
+    openLabel: 'Open Usage',
+  },
+  ecosystem: {
+    title: 'Ecosystem Perks',
+    subtitle: 'Workspace AI, YouTube Premium & Family Sharing',
+    openLabel: 'View All Perks',
+  },
+};
+
+const PLAN_EN_OVERRIDES: Record<
+  PlanId,
+  {
+    name: string;
+    tagline: string;
+    monthlyPriceHint: string;
+    benefits: Record<Exclude<BenefitId, 'ecosystem'>, { defaultSummary: string; defaultSecondary?: string }>;
+    ecosystemPerks: Array<{ name: string; detail: string }>;
+  }
+> = {
+  free: {
+    name: 'Free',
+    tagline: 'Basic free quotas for light usage',
+    monthlyPriceHint: '$0 / mo',
+    benefits: {
+      google_one: { defaultSummary: '15 GB free storage', defaultSecondary: 'No monthly AI Credits' },
+      ai_studio: { defaultSummary: 'Free tier API rate limits', defaultSecondary: 'No monthly Cloud credits' },
+      flow: { defaultSummary: 'Basic trial access', defaultSecondary: 'Upgrade to unlock monthly credits' },
+      colab: { defaultSummary: 'Free dynamic GPU / CPU', defaultSecondary: 'No fixed monthly Compute Units' },
+      gemini: { defaultSummary: 'Standard models + limited trials', defaultSecondary: 'For everyday Q&A and writing' },
+      notebooklm: { defaultSummary: 'Standard NotebookLM', defaultSecondary: 'Basic notebooks & audio limits' },
+      antigravity: { defaultSummary: 'Free rolling quota', defaultSecondary: '5-hour rolling window (desktop)' },
+    },
+    ecosystemPerks: [
+      { name: 'Gemini in Gmail / Docs / Sheets', detail: 'Requires Plus / Pro / Ultra' },
+      { name: 'YouTube Premium Individual', detail: 'Included in select Ultra tiers' },
+      { name: 'Family Sharing (up to 5)', detail: 'Individual only on Free' },
+    ],
+  },
+  plus: {
+    name: 'Google AI Plus',
+    tagline: 'Entry AI subscription with cloud storage & monthly AI credits',
+    monthlyPriceHint: '~$7.99 / mo',
+    benefits: {
+      google_one: { defaultSummary: '200 GB storage', defaultSecondary: 'Monthly AI Credits (~200 / mo)' },
+      ai_studio: { defaultSummary: 'Developer starter quota', defaultSecondary: 'See Google One / Cloud billing' },
+      flow: { defaultSummary: 'Shared monthly AI Credits', defaultSecondary: 'Usable in Flow creative tools' },
+      colab: { defaultSummary: 'Free tier compute', defaultSecondary: 'Compute Units available pay-as-you-go' },
+      gemini: { defaultSummary: 'Higher limits & Deep Research', defaultSecondary: 'Document & multimodal workflows' },
+      notebooklm: { defaultSummary: 'NotebookLM Plus quotas', defaultSecondary: 'Higher audio & source limits' },
+      antigravity: { defaultSummary: 'Plus coding quota', defaultSecondary: '5-hour rolling window (desktop)' },
+    },
+    ecosystemPerks: [
+      { name: 'Gemini in Google Workspace', detail: 'Built-in AI for Gmail, Docs, Sheets' },
+      { name: 'Family Sharing (up to 5)', detail: 'Share 200 GB storage' },
+      { name: 'YouTube Premium Individual', detail: 'Not included (Ultra only)' },
+    ],
+  },
+  pro: {
+    name: 'Google AI Pro',
+    tagline: 'Mainstream AI plan: 2 TB storage + AI Credits + monthly credits',
+    monthlyPriceHint: '~$19.99 / mo',
+    benefits: {
+      google_one: { defaultSummary: '2 TB storage', defaultSecondary: 'Monthly AI Credits (~1,000 / mo)' },
+      ai_studio: { defaultSummary: '$10 / mo Cloud & AI Studio credit', defaultSecondary: 'Remember to claim & use monthly' },
+      flow: { defaultSummary: '1,000 shared monthly AI Credits', defaultSecondary: 'Supports Veo video & image generation' },
+      colab: { defaultSummary: 'Colab Pro Compute Units (~200 / mo)', defaultSecondary: 'Check Colab resources for live balance' },
+      gemini: { defaultSummary: 'Flagship Pro models + Deep Research', defaultSecondary: '1M context & deep analysis' },
+      notebooklm: { defaultSummary: 'NotebookLM Plus (5x limits)', defaultSecondary: 'More notebooks, sources & podcasts' },
+      antigravity: { defaultSummary: 'Pro coding quota', defaultSecondary: '5-hour rolling window (desktop)' },
+    },
+    ecosystemPerks: [
+      { name: 'Gemini in Google Workspace', detail: 'AI across Gmail, Docs, Slides & Meet' },
+      { name: 'Family Sharing (up to 5)', detail: 'Share 2 TB storage & eligible perks' },
+      { name: 'YouTube Premium Individual', detail: 'Not included (Ultra only)' },
+    ],
+  },
+  ultra_5x: {
+    name: 'Google AI Ultra (5x)',
+    tagline: 'Power creators & developers: large AI Credits + 30 TB storage',
+    monthlyPriceHint: 'Ultra tier',
+    benefits: {
+      google_one: { defaultSummary: '30 TB storage', defaultSecondary: 'High monthly AI Credits (~12,500+ / mo)' },
+      ai_studio: { defaultSummary: '~$40–$50 / mo Cloud & AI Studio credit', defaultSecondary: 'Resets monthly — use before expiry' },
+      flow: { defaultSummary: 'High monthly Veo / Flow credits', defaultSecondary: 'Higher resolution & priority queue' },
+      colab: { defaultSummary: 'Colab Pro+ Compute Units (~500 / mo)', defaultSecondary: 'Priority high-VRAM GPUs' },
+      gemini: { defaultSummary: 'Top-priority models + Deep Think / Research', defaultSecondary: 'Significantly higher daily limits' },
+      notebooklm: { defaultSummary: 'NotebookLM Ultra limits', defaultSecondary: 'Highest source capacity & clean exports' },
+      antigravity: { defaultSummary: 'Ultra 5x coding quota', defaultSecondary: '5-hour rolling window with higher limits' },
+    },
+    ecosystemPerks: [
+      { name: 'Gemini in Google Workspace', detail: 'Full top-tier Workspace AI suite' },
+      { name: 'YouTube Premium Individual', detail: 'Ad-free & background playback included' },
+      { name: 'Family Sharing (up to 5)', detail: 'Share 30 TB cloud storage' },
+    ],
+  },
+  ultra_20x: {
+    name: 'Google AI Ultra (20x)',
+    tagline: 'Flagship tier: 20x quotas, massive creative credits & all perks',
+    monthlyPriceHint: 'Ultra flagship',
+    benefits: {
+      google_one: { defaultSummary: '30 TB storage', defaultSecondary: 'Top monthly AI Credits (~25,000+ / mo)' },
+      ai_studio: { defaultSummary: 'Up to $100 / mo Cloud & AI Studio credit', defaultSecondary: 'Resets monthly — avoid unused expiry' },
+      flow: { defaultSummary: 'Flagship monthly Veo / Flow credits', defaultSecondary: 'Highest concurrency & priority rendering' },
+      colab: { defaultSummary: 'Flagship Colab Compute Units', defaultSecondary: 'Top-priority GPU / TPU access' },
+      gemini: { defaultSummary: 'Flagship models + max Deep Think limits', defaultSecondary: 'Early access to experimental features' },
+      notebooklm: { defaultSummary: 'NotebookLM top-tier limits', defaultSecondary: 'Max notebooks & Audio Overview quota' },
+      antigravity: { defaultSummary: 'Ultra 20x coding quota', defaultSecondary: '5-hour rolling window with max headroom' },
+    },
+    ecosystemPerks: [
+      { name: 'Gemini in Google Workspace', detail: 'Full flagship Workspace AI features' },
+      { name: 'YouTube Premium Individual', detail: 'Individual membership included' },
+      { name: 'Family Sharing (up to 5)', detail: 'Share 30 TB cloud storage' },
+    ],
+  },
+};
+
+export function getBenefitCatalog(locale: Locale): Record<BenefitId, BenefitCatalogItem> {
+  if (locale === 'zh') return BENEFIT_CATALOG;
+  const out = {} as Record<BenefitId, BenefitCatalogItem>;
+  for (const id of DEFAULT_CARD_ORDER) {
+    out[id] = {
+      ...BENEFIT_CATALOG[id],
+      ...BENEFIT_CATALOG_EN_TEXT[id],
+    };
+  }
+  return out;
+}
+
+export function getPlanDefinition(planId: PlanId, locale: Locale): PlanDefinition {
+  const base = PLAN_DEFINITIONS[planId];
+  if (locale === 'zh') return base;
+  const en = PLAN_EN_OVERRIDES[planId];
+  const benefits = {} as Record<Exclude<BenefitId, 'ecosystem'>, BenefitPlanMeta>;
+  for (const key of Object.keys(base.benefits) as Array<Exclude<BenefitId, 'ecosystem'>>) {
+    benefits[key] = {
+      ...base.benefits[key],
+      ...en.benefits[key],
+    };
+  }
+  return {
+    ...base,
+    name: en.name,
+    tagline: en.tagline,
+    monthlyPriceHint: en.monthlyPriceHint,
+    benefits,
+    ecosystemPerks: base.ecosystemPerks.map((perk, idx) => ({
+      ...perk,
+      name: en.ecosystemPerks[idx]?.name ?? perk.name,
+      detail: en.ecosystemPerks[idx]?.detail ?? perk.detail,
+    })),
+  };
+}
+
+export function getPlanList(locale: Locale): PlanDefinition[] {
+  return PLAN_LIST.map((p) => getPlanDefinition(p.id, locale));
+}

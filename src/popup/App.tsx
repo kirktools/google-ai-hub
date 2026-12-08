@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BellRing } from 'lucide-react';
-import { BENEFIT_CATALOG, PLAN_DEFINITIONS } from '../shared/plans';
+import { LocaleContext, localizeMetricText, resolveLocale } from '../shared/i18n';
+import { getBenefitCatalog, getPlanDefinition } from '../shared/plans';
 import {
   checkForUpdate,
   dismissUpdateNotice,
@@ -53,6 +54,8 @@ export function App() {
   const [pendingTheme, setPendingTheme] = useState<ThemeMode | null>(null);
   const theme = pendingTheme ?? state.settings.theme;
   const isDark = theme === 'dark' || (theme === 'system' && systemDark);
+  const locale = resolveLocale(state.settings.language);
+  const isEn = locale === 'en';
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const hasAutoSyncedRef = useRef(false);
@@ -115,10 +118,12 @@ export function App() {
 
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
-  }, [isDark]);
+    document.documentElement.lang = isEn ? 'en' : 'zh-CN';
+  }, [isDark, isEn]);
 
   const activePlanId = getActivePlanId(state);
-  const activePlan = PLAN_DEFINITIONS[activePlanId];
+  const activePlan = getPlanDefinition(activePlanId, locale);
+  const benefitCatalog = useMemo(() => getBenefitCatalog(locale), [locale]);
   const planSource: 'manual' | 'detected' | 'pending' =
     state.settings.manualPlanOverride !== null
       ? 'manual'
@@ -144,11 +149,11 @@ export function App() {
         rec.metrics.remainingValue === undefined ||
         rec.metrics.remainingValue > 0
       ) {
-        candidates.push(BENEFIT_CATALOG[id].title.split(' ')[0]);
+        candidates.push(benefitCatalog[id].title.split(' ')[0]);
       }
     }
     return candidates;
-  }, [activePlan, daysUntilReset, state.benefits, state.settings.wasteAlertEnabled]);
+  }, [activePlan, benefitCatalog, daysUntilReset, state.benefits, state.settings.wasteAlertEnabled]);
 
   const handleUpdateSettings = async (patch: Partial<UserSettings>) => {
     const next = await updateSettings(patch);
@@ -160,7 +165,7 @@ export function App() {
     const nextTheme = isDark ? 'light' : 'dark';
     setPendingTheme(nextTheme);
     void handleUpdateSettings({ theme: nextTheme })
-      .catch(() => showToast('主题保存失败，请重试'))
+      .catch(() => showToast(isEn ? 'Failed to save theme. Please retry.' : '主题保存失败，请重试'))
       .finally(() => setPendingTheme(null));
   };
 
@@ -171,13 +176,17 @@ export function App() {
       } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
       if (!res?.ok) {
         if (res?.cooldownRemainingMs) {
-          showToast(`冷却中，请 ${formatCooldown(res.cooldownRemainingMs)} 后再试`);
+          showToast(
+            isEn
+              ? `Cooling down — retry in ${formatCooldown(res.cooldownRemainingMs, locale)}`
+              : `冷却中，请 ${formatCooldown(res.cooldownRemainingMs, locale)} 后再试`
+          );
         } else if (res?.error) {
           showToast(res.error);
         }
       }
     } catch {
-      showToast('无法连接后台同步服务，请重试');
+      showToast(isEn ? 'Cannot reach background sync service. Please retry.' : '无法连接后台同步服务，请重试');
     }
   };
 
@@ -191,7 +200,7 @@ export function App() {
         showToast(res.error);
       }
     } catch {
-      showToast('触发单项刷新失败，请重试');
+      showToast(isEn ? 'Single refresh failed. Please retry.' : '触发单项刷新失败，请重试');
     }
   };
 
@@ -224,7 +233,7 @@ export function App() {
     const next = await saveManualCalibration(calibratingId, metrics);
     setState(next);
     setCalibratingId(null);
-    showToast('已保存手动校准');
+    showToast(isEn ? 'Manual calibration saved' : '已保存手动校准');
   };
 
   const handleClearCalibration = async () => {
@@ -232,7 +241,7 @@ export function App() {
     const next = await saveManualCalibration(calibratingId, null);
     setState(next);
     setCalibratingId(null);
-    showToast('已恢复自动/默认展示');
+    showToast(isEn ? 'Restored auto/default display' : '已恢复自动/默认展示');
   };
 
   // 根据套餐过滤卡片（若某项在当前套餐未包含，如免费版 Flow，仍可通过折叠展示或仅展示适用项）
@@ -242,6 +251,7 @@ export function App() {
   });
 
   return (
+    <LocaleContext.Provider value={locale}>
     <div className="flex min-h-[520px] max-h-[600px] w-[400px] flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <Header
         plan={activePlan}
@@ -282,9 +292,13 @@ export function App() {
             {planSource === 'pending' && !state.syncProgress.running && (
               <div className="flex items-start justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 py-2.5 text-xs text-indigo-900 dark:border-indigo-900/80 dark:bg-indigo-950/50 dark:text-indigo-200">
                 <div>
-                  <p className="font-semibold">尚未同步您的 Google AI 账号数据</p>
+                  <p className="font-semibold">
+                    {isEn ? 'Your Google AI account is not synced yet' : '尚未同步您的 Google AI 账号数据'}
+                  </p>
                   <p className="mt-0.5 text-[11px] opacity-90">
-                    下方当前仅展示默认参考项。点击右上角「一键同步」即可静默读取您的真实订阅套餐与各平台余量。
+                    {isEn
+                      ? 'Showing default plan references below. Click "Sync All" above to silently read your real plan and quotas.'
+                      : '下方当前仅展示默认参考项。点击右上角「一键同步」即可静默读取您的真实订阅套餐与各平台余量。'}
                   </p>
                 </div>
               </div>
@@ -296,10 +310,14 @@ export function App() {
                 <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <div>
                   <p className="font-semibold">
-                    月度防浪费提醒：距离额度重置还有 {daysUntilReset} 天
+                    {isEn
+                      ? `Monthly Reset Reminder: ${daysUntilReset}d left`
+                      : `月度防浪费提醒：距离额度重置还有 ${daysUntilReset} 天`}
                   </p>
                   <p className="mt-0.5 text-[11px] opacity-90">
-                    建议检查本月可消耗的 AI 点数、AI Studio 赠金或 Colab 计算单元，避免过期清零。
+                    {isEn
+                      ? 'Check remaining AI Credits, Cloud credits, or Colab Compute Units before they expire.'
+                      : '建议检查本月可消耗的 AI 点数、AI Studio 赠金或 Colab 计算单元，避免过期清零。'}
                   </p>
                 </div>
               </div>
@@ -308,7 +326,8 @@ export function App() {
             {/* 同步错误提示 */}
             {state.syncProgress.lastError && !state.syncProgress.running && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
-                上次同步提示：{state.syncProgress.lastError}
+                {isEn ? 'Last sync notice: ' : '上次同步提示：'}
+                {localizeMetricText(state.syncProgress.lastError, locale)}
               </div>
             )}
 
@@ -336,7 +355,7 @@ export function App() {
                   );
                 }
 
-                const catalog = BENEFIT_CATALOG[id];
+                const catalog = benefitCatalog[id];
                 const CardComponent = PLATFORM_CARD_REGISTRY[id];
                 return (
                   <CardComponent
@@ -372,8 +391,12 @@ export function App() {
 
             <footer className="pb-1 pt-2 text-center text-[10px] text-slate-400 dark:text-slate-500">
               {state.planDetection.detectedAccountLabel
-                ? `当前账号：${state.planDetection.detectedAccountLabel}`
-                : '复用 Chrome 当前本地 Google 登录态 · 纯本地运行'}
+                ? isEn
+                  ? `Signed in as: ${state.planDetection.detectedAccountLabel}`
+                  : `当前账号：${state.planDetection.detectedAccountLabel}`
+                : isEn
+                  ? 'Reuses your Chrome Google session · 100% local'
+                  : '复用 Chrome 当前本地 Google 登录态 · 纯本地运行'}
             </footer>
           </div>
         )}
@@ -381,7 +404,7 @@ export function App() {
 
       {calibratingId && calibratingId !== 'ecosystem' && (
         <CalibrateModal
-          catalog={BENEFIT_CATALOG[calibratingId]}
+          catalog={benefitCatalog[calibratingId]}
           record={state.benefits[calibratingId]}
           onSave={(metrics) => void handleSaveCalibration(metrics)}
           onClearManual={() => void handleClearCalibration()}
@@ -395,11 +418,16 @@ export function App() {
             void dismissUpdateNotice(updateInfo.latestVersion);
             setUpdateInfo({ ...updateInfo, dismissed: true });
             setShowUpdateModal(false);
-            showToast(`已暂不提醒 v${updateInfo.latestVersion}，可在设置中随时检查更新`);
+            showToast(
+              isEn
+                ? `Skipped v${updateInfo.latestVersion} — you can check again in Settings`
+                : `已暂不提醒 v${updateInfo.latestVersion}，可在设置中随时检查更新`
+            );
           }}
           onClose={() => setShowUpdateModal(false)}
         />
       )}
     </div>
+    </LocaleContext.Provider>
   );
 }

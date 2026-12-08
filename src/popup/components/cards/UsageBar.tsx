@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import { useLocale, type Locale } from '../../../shared/i18n';
 import type { UsagePaceInfo } from '../../../shared/pace';
 import type { ProgressBarMode } from '../../../shared/types';
 
@@ -16,7 +17,14 @@ interface UsageBarProps {
   pace?: UsagePaceInfo | null;
 }
 
-function formatBarLabel(label: string, mode: ProgressBarMode): string {
+function formatBarLabel(label: string, mode: ProgressBarMode, locale: Locale): string {
+  if (locale === 'en') {
+    if (mode === 'used') return label;
+    return label
+      .replace(/\bUsed\b/g, 'Remaining')
+      .replace(/\bUsage\b/g, 'Remaining')
+      .replace(/\bused\b/g, 'remaining');
+  }
   if (mode === 'used') return label;
   return label
     .replace(/已用/g, '剩余')
@@ -32,12 +40,13 @@ export function UsageBar({
   daysUntilReset = null,
   pace = null,
 }: UsageBarProps) {
+  const locale = useLocale();
   const mode = useContext(ProgressBarModeContext);
   const showUsagePace = useContext(ShowUsagePaceContext);
   const clamped = Math.min(100, Math.max(0, Math.round(percent)));
   const remaining = 100 - clamped;
   const displayPercent = mode === 'remaining' ? remaining : clamped;
-  const displayLabel = formatBarLabel(label, mode);
+  const displayLabel = formatBarLabel(label, mode, locale);
   const activePace = showUsagePace ? pace : null;
   const isOverdraft = activePace?.status === 'overdraft';
   const paceTickPercent = activePace
@@ -68,12 +77,12 @@ export function UsageBar({
         <div className="flex shrink-0 items-center gap-1.5">
           {isNearLimit && (
             <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:bg-rose-950/70 dark:text-rose-300">
-              即将用完
+              {locale === 'en' ? 'Near limit' : '即将用完'}
             </span>
           )}
           {isWasteRisk && (
             <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
-              余量多 · 防浪费
+              {locale === 'en' ? 'Unused · Expiring' : '余量多 · 防浪费'}
             </span>
           )}
           {activePace && (
@@ -83,16 +92,30 @@ export function UsageBar({
                   ? 'text-amber-600 dark:text-amber-400'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
-              title={`线性时间基准：应${mode === 'remaining' ? `剩余 ${activePace.expectedRemainingPercent}%` : `已用 ${activePace.expectedUsedPercent}%`}`}
+              title={
+                locale === 'en'
+                  ? `Linear pace: expected ${mode === 'remaining' ? `${activePace.expectedRemainingPercent}% left` : `${activePace.expectedUsedPercent}% used`}`
+                  : `线性时间基准：应${mode === 'remaining' ? `剩余 ${activePace.expectedRemainingPercent}%` : `已用 ${activePace.expectedUsedPercent}%`}`
+              }
             >
               {Math.abs(activePace.deltaPercent).toFixed(1)}%{' '}
-              {isOverdraft ? '透支' : '预留'}
+              {isOverdraft
+                ? locale === 'en'
+                  ? 'ahead'
+                  : '透支'
+                : locale === 'en'
+                  ? 'reserve'
+                  : '预留'}
             </span>
           )}
           <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-            {mode === 'remaining'
-              ? `剩 ${remaining}% · 已用 ${clamped}%`
-              : `已用 ${clamped}% · 剩 ${remaining}%`}
+            {locale === 'en'
+              ? mode === 'remaining'
+                ? `${remaining}% left · ${clamped}% used`
+                : `${clamped}% used · ${remaining}% left`
+              : mode === 'remaining'
+                ? `剩 ${remaining}% · 已用 ${clamped}%`
+                : `已用 ${clamped}% · 剩 ${remaining}%`}
           </span>
         </div>
       </div>

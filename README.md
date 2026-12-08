@@ -8,9 +8,22 @@
 
 纯本地运行 · 零账号密码输入 · 零第三方数据上传 · 自动识别套餐 · 一键静默同步
 
-[官方网站](https://kirktools.github.io/google-ai-hub/) · [快速安装](#三快速安装与-chrome-加载指南) · [安全与隐私承诺](#四安全与隐私承诺为什么可以放心使用) · [项目架构](#六目录结构与二次开发) · [AI 项目索引](site/llms.txt)
+[官方网站](https://kirktools.github.io/google-ai-hub/) · [English README](README.en.md) · [快速安装](#三快速安装与-chrome-加载指南) · [安全与隐私承诺](#四安全与隐私承诺为什么可以放心使用) · [项目架构](#六目录结构与二次开发) · [AI 项目索引](site/llms.txt)
+
+<br />
+
+<img src="docs/media/showcase-bilingual.png" alt="Google AI Hub 双语与浅深色看板总览" width="100%" />
 
 </div>
+
+<details>
+<summary>查看交互演示动图（一键同步 · 7 大平台 · 深色主题 · 中英文自动适配）</summary>
+
+<div align="center">
+  <img src="docs/media/demo-walkthrough.gif" alt="Google AI Hub 交互演示 GIF" width="680" />
+</div>
+
+</details>
 
 ---
 
@@ -43,7 +56,7 @@
   7. **Google Antigravity**：自动读取 Gemini & Claude/GPT 模型的 5 小时滚动窗口与每周剩余额度及恢复倒计时
   8. **生态附加福利（折叠区）**：Workspace AI、YouTube Premium、家庭组共享等
 - **月度防浪费提醒**：距离账单/额度重置日 ≤ 5 天时，在面板顶部柔和提醒检查当月可消耗额度。
-- **浅色 / 深色主题 & 本地备份**：顶部日月按钮在浅色与深色间切换，设置中可选择跟随系统。支持 JSON 导出/导入备份及一键清空缓存。
+- **自动识别语言 & 浅色 / 深色主题 & 本地备份**：支持简体中文与 English，默认自动识别浏览器/系统语言，也可在设置中随时切换。顶部日月按钮在浅色与深色间切换，设置中可选择跟随系统。支持 JSON 导出/导入备份及一键清空缓存。
 - **优雅降级容错**：内置中英文多策略文本解析，即使 Google 页面改版，也能优雅降级为「套餐参考 + 一键直达官网 + 手动校准」，绝不报错崩溃。
 
 ---
@@ -147,6 +160,7 @@ pnpm release macos current
 | `tabs` | 一键同步时复用单个后台标签页并在读取后立即关闭；点击卡片打开官网 | 不读取你其他无关标签页的内容或浏览历史 |
 | `alarms` | 支持设置低频定时自动同步（最低 1 小时，可随时关闭） | 禁止高频轮询，不耗电不触发风控 |
 | `host_permissions`（仅 11 个官方 Google 域名/路径） | 仅在 `one.google.com`、`aistudio.google.com`、`me.developers.google.com`、`console.cloud.google.com/billing*`、`flow.google.com`、`labs.google`、`colab.research.google.com`、`gemini.google.com`、`notebooklm.google.com`、`notebook.google.com`、`antigravity.google.com` 上运行可见文本解析 | **不申请 `<all_urls>`**，不触碰 Gmail、Drive、银行或任何其他网站 |
+| `antigravity-background.js`（`world: "MAIN"`，仅限 `antigravity.google.com/remote*`） | 仅在脚本检测到扩展自己打开的后台同步临时标签页（URL 同时满足 `pathname === '/remote'`、`hash === '#google-ai-hub-background-sync'` 且 `document.hidden === true`）时，将 `document.hidden` / `visibilityState` 标记为可见，使 Antigravity 用量面板在后台标签页也能完成渲染初始化 | 不影响用户正常打开的 Antigravity 页面，不拦截网络请求，不读取或发送任何额外数据（全文仅 11 行，可直接审计 [public/antigravity-background.js](public/antigravity-background.js)） |
 
 ---
 

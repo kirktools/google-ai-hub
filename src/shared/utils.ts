@@ -1,3 +1,4 @@
+import type { Locale } from './i18n';
 import { BENEFIT_CATALOG } from './plans';
 import type { BenefitId, HubStorageState, PlanId } from './types';
 
@@ -47,27 +48,35 @@ export function getDaysUntilReset(resetDay: number | null, now = new Date()): nu
   return Math.round(diffMs / (24 * 60 * 60 * 1000));
 }
 
-/** 格式化相对时间（简体中文） */
-export function formatRelativeTime(timestamp: number | null, nowMs = Date.now()): string {
-  if (!timestamp) return '尚未同步';
+/** 格式化相对时间（支持中/英文） */
+export function formatRelativeTime(
+  timestamp: number | null,
+  nowMs = Date.now(),
+  locale: Locale = 'zh'
+): string {
+  if (!timestamp) return locale === 'en' ? 'Not synced' : '尚未同步';
   const diffSec = Math.max(0, Math.floor((nowMs - timestamp) / 1000));
-  if (diffSec < 30) return '刚刚';
-  if (diffSec < 60) return `${diffSec} 秒前`;
+  if (diffSec < 30) return locale === 'en' ? 'Just now' : '刚刚';
+  if (diffSec < 60) return locale === 'en' ? `${diffSec}s ago` : `${diffSec} 秒前`;
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} 分钟前`;
+  if (diffMin < 60) return locale === 'en' ? `${diffMin}m ago` : `${diffMin} 分钟前`;
   const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour} 小时前`;
+  if (diffHour < 24) return locale === 'en' ? `${diffHour}h ago` : `${diffHour} 小时前`;
   const diffDay = Math.floor(diffHour / 24);
-  if (diffDay < 30) return `${diffDay} 天前`;
+  if (diffDay < 30) return locale === 'en' ? `${diffDay}d ago` : `${diffDay} 天前`;
   const date = new Date(timestamp);
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
-/** 格式化剩余冷却时间 */
-export function formatCooldown(ms: number): string {
+/** 格式化剩余冷却时间（支持中/英文） */
+export function formatCooldown(ms: number, locale: Locale = 'zh'): string {
   const sec = Math.max(1, Math.ceil(ms / 1000));
   const min = Math.floor(sec / 60);
   const remSec = sec % 60;
+  if (locale === 'en') {
+    if (min <= 0) return `${remSec}s`;
+    return remSec > 0 ? `${min}m ${remSec}s` : `${min}m`;
+  }
   if (min <= 0) return `${remSec} 秒`;
   return remSec > 0 ? `${min} 分 ${remSec} 秒` : `${min} 分钟`;
 }

@@ -9,6 +9,7 @@ import {
   Pencil,
   RefreshCw,
 } from 'lucide-react';
+import { localizeMetricText, useLocale } from '../../../shared/i18n';
 import type { BenefitCatalogItem } from '../../../shared/plans';
 import type { BenefitRecord } from '../../../shared/types';
 import { formatRelativeTime } from '../../../shared/utils';
@@ -50,32 +51,40 @@ export function CardShell({
   onCalibrate,
   children,
 }: CardShellProps) {
+  const locale = useLocale();
+  const isEn = locale === 'en';
   const isUnauth = record.status === 'unauthenticated';
   const refreshFailed = record.status === 'fallback';
   const showingCachedMetrics = refreshFailed && record.source === 'auto';
 
   const sourceBadge = isUnauth
     ? {
-        text: '未登录',
+        text: isEn ? 'Signed out' : '未登录',
         cls: 'bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
       }
     : record.source === 'manual'
       ? {
-          text: '手动校准',
+          text: isEn ? 'Manual' : '手动校准',
           cls: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
         }
       : refreshFailed
         ? {
-            text: showingCachedMetrics ? '刷新失败 · 缓存' : '刷新失败',
+            text: showingCachedMetrics
+              ? isEn
+                ? 'Failed · Cached'
+                : '刷新失败 · 缓存'
+              : isEn
+                ? 'Sync failed'
+                : '刷新失败',
             cls: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
           }
         : record.source === 'auto' && record.status === 'synced'
           ? {
-              text: '已同步',
+              text: isEn ? 'Synced' : '已同步',
               cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
             }
           : {
-              text: '套餐参考',
+              text: isEn ? 'Plan ref' : '套餐参考',
               cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
             };
 
@@ -121,7 +130,7 @@ export function CardShell({
             type="button"
             disabled={!canMoveUp}
             onClick={onMoveUp}
-            title="上移卡片"
+            title={isEn ? 'Move card up' : '上移卡片'}
             className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <ArrowUp className="h-3 w-3" />
@@ -130,7 +139,7 @@ export function CardShell({
             type="button"
             disabled={!canMoveDown}
             onClick={onMoveDown}
-            title="下移卡片"
+            title={isEn ? 'Move card down' : '下移卡片'}
             className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <ArrowDown className="h-3 w-3" />
@@ -143,20 +152,27 @@ export function CardShell({
           {isUnauth ? (
             <div className="flex items-start gap-2 rounded-lg bg-rose-50 px-2.5 py-2 text-xs text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{record.message || '请先在 Chrome 登录 Google 账号'}</span>
+              <span>
+                {localizeMetricText(record.message, locale) ||
+                  (isEn ? 'Please sign in to Google in Chrome first' : '请先在 Chrome 登录 Google 账号')}
+              </span>
             </div>
           ) : (
             <>
               {children}
               {refreshFailed && (
                 <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                  {showingCachedMetrics && '本次未能更新，当前为上次同步结果。'}
-                  {record.message || '请稍后重试。'}
+                  {showingCachedMetrics &&
+                    (isEn
+                      ? 'Could not refresh; showing last synced result. '
+                      : '本次未能更新，当前为上次同步结果。')}
+                  {localizeMetricText(record.message, locale) || (isEn ? 'Please try again later.' : '请稍后重试。')}
                 </p>
               )}
               {record.metrics.note && (
                 <p className="rounded-md bg-slate-50 px-2 py-1 text-[11px] text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
-                  备注：{record.metrics.note}
+                  {isEn ? 'Note: ' : '备注：'}
+                  {record.metrics.note}
                 </p>
               )}
             </>
@@ -164,18 +180,25 @@ export function CardShell({
 
           <div className="flex items-center justify-between pt-1">
             <span className="text-[10px] text-slate-400 dark:text-slate-500">
-              {showingCachedMetrics ? '上次更新' : '更新'}：{formatRelativeTime(record.updatedAt)}
+              {showingCachedMetrics
+                ? isEn
+                  ? 'Last synced: '
+                  : '上次更新：'
+                : isEn
+                  ? 'Updated: '
+                  : '更新：'}
+              {formatRelativeTime(record.updatedAt, Date.now(), locale)}
             </span>
 
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={onCalibrate}
-                title="手动校准 / 记录用量"
+                title={isEn ? 'Manually calibrate or record usage' : '手动校准 / 记录用量'}
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               >
                 <Pencil className="h-3 w-3" />
-                校准
+                {isEn ? 'Edit' : '校准'}
               </button>
 
               {catalog.syncable && onRefreshSingle && (
@@ -183,11 +206,11 @@ export function CardShell({
                   type="button"
                   onClick={onRefreshSingle}
                   disabled={isGlobalSyncing}
-                  title="单独静默刷新此平台"
+                  title={isEn ? 'Silently refresh this platform' : '单独静默刷新此平台'}
                   className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-slate-600 transition hover:bg-slate-100 hover:text-indigo-600 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
                 >
                   <RefreshCw className={`h-3 w-3 ${isSyncingThis ? 'animate-spin' : ''}`} />
-                  刷新
+                  {isEn ? 'Sync' : '刷新'}
                 </button>
               )}
 
@@ -196,7 +219,7 @@ export function CardShell({
                 onClick={onOpenSite}
                 className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-indigo-950 dark:hover:text-indigo-300"
               >
-                直达
+                {isEn ? 'Open' : '直达'}
                 <ExternalLink className="h-3 w-3" />
               </button>
             </div>

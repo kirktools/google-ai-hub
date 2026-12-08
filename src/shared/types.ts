@@ -30,6 +30,8 @@ export type SyncItemStatus =
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type LanguageMode = 'system' | 'zh' | 'en';
+
 export type ProgressBarMode = 'used' | 'remaining';
 
 export interface BenefitMetrics {
@@ -116,6 +118,8 @@ export interface UserSettings {
   manualResetDay: number | null;
   /** 主题模式 */
   theme: ThemeMode;
+  /** 界面语言（system 自动跟随浏览器/系统语言） */
+  language: LanguageMode;
   /** 进度条展示方式：按使用量或按剩余量（默认） */
   progressBarMode: ProgressBarMode;
   /** 是否显示用量节奏（线性时间基准线 + 预留/透支百分比，默认开启） */

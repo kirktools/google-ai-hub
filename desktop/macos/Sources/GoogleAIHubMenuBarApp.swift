@@ -3,6 +3,17 @@ import AppKit
 import Combine
 import QuartzCore
 
+private enum L10n {
+    static let isEnglish: Bool = {
+        let lang = (Locale.preferredLanguages.first ?? Locale.current.identifier).lowercased()
+        return !lang.hasPrefix("zh")
+    }()
+
+    static func t(_ zh: String, _ en: String) -> String {
+        isEnglish ? en : zh
+    }
+}
+
 @main
 struct GoogleAIHubMenuBarApp: App {
     @NSApplicationDelegateAdaptor(ChromeBindingDelegate.self) private var chromeBinding
@@ -144,7 +155,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         lastBaseKey = baseKey
 
         button.setAccessibilityLabel(
-            isRunning ? "Google AI Hub 用量（AGY 运行中）" : "Google AI Hub 用量"
+            isRunning
+                ? L10n.t("Google AI Hub 用量（AGY 运行中）", "Google AI Hub Usage (AGY Running)")
+                : L10n.t("Google AI Hub 用量", "Google AI Hub Usage")
         )
 
         if let dual {
@@ -480,7 +493,11 @@ struct MenuBarContentView: View {
                     if store.isAgyRunning {
                         HStack(spacing: 4) {
                             BreathingDotView(size: 6)
-                            Text(store.agyActiveCount > 1 ? "AGY 运行中(\(store.agyActiveCount))" : "AGY 运行中")
+                            Text(
+                                store.agyActiveCount > 1
+                                    ? L10n.t("AGY 运行中(\(store.agyActiveCount))", "AGY Active (\(store.agyActiveCount))")
+                                    : L10n.t("AGY 运行中", "AGY Active")
+                            )
                                 .font(.system(size: 9.5, weight: .semibold))
                         }
                         .padding(.horizontal, 6)
@@ -492,20 +509,25 @@ struct MenuBarContentView: View {
                 }
                 if case .loaded(let snap) = store.loadState {
                     let subText: String = {
+                        let rel = SnapshotStore.formatRelativeTime(snap.exportedAt)
                         if !store.hasChromeSnapshot && store.antigravitySource == "agy_cli" {
-                            return "本机 agy 更新：\(SnapshotStore.formatRelativeTime(snap.exportedAt))"
+                            return L10n.t("本机 agy 更新：\(rel)", "Local agy: \(rel)")
                         }
                         if store.antigravitySource == "agy_cli" {
-                            return "Chrome 快照：\(SnapshotStore.formatRelativeTime(snap.exportedAt)) · AGY 本机 CLI"
+                            return L10n.t("Chrome 快照：\(rel) · AGY 本机 CLI", "Chrome: \(rel) · AGY local CLI")
                         }
-                        return "快照更新：\(SnapshotStore.formatRelativeTime(snap.exportedAt))"
+                        return L10n.t("快照更新：\(rel)", "Snapshot: \(rel)")
                     }()
                     Text(subText)
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else {
-                    Text(store.preferLocalAgyCli ? "本机 agy CLI / 本地快照" : "本地只读快照")
+                    Text(
+                        store.preferLocalAgyCli
+                            ? L10n.t("本机 agy CLI / 本地快照", "Local agy CLI / Snapshot")
+                            : L10n.t("本地只读快照", "Local read-only snapshot")
+                    )
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -530,7 +552,11 @@ struct MenuBarContentView: View {
             }
             .buttonStyle(.borderless)
             .disabled(store.isAgySyncing)
-            .help(store.preferLocalAgyCli ? "重新读取快照并刷新本机 agy 额度" : "重新读取本地快照")
+            .help(
+                store.preferLocalAgyCli
+                    ? L10n.t("重新读取快照并刷新本机 agy 额度", "Reload snapshot & refresh local agy")
+                    : L10n.t("重新读取本地快照", "Reload local snapshot")
+            )
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -545,9 +571,14 @@ struct MenuBarContentView: View {
                 Image(systemName: "tray")
                     .font(.system(size: 28))
                     .foregroundStyle(.secondary)
-                Text("尚未检测到本地共享快照")
+                Text(L10n.t("尚未检测到本地共享快照", "No local shared snapshot found"))
                     .font(.system(size: 13, weight: .semibold))
-                Text("在 Chrome 扩展的「桌面共享」里点「绑定到 Mac」，在 App 确认后回到 Chrome 开启共享。共享已开启时，点击「发布快照」。")
+                Text(
+                    L10n.t(
+                        "在 Chrome 扩展的「桌面共享」里点「绑定到 Mac」，在 App 确认后回到 Chrome 开启共享。共享已开启时，点击「发布快照」。",
+                        "Click \"Bind to Mac\" in the Chrome extension (Settings → Desktop Sharing), confirm here, then enable sharing or click \"Publish Snapshot\"."
+                    )
+                )
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -561,13 +592,13 @@ struct MenuBarContentView: View {
                 }
                 HStack(spacing: 8) {
                     if store.preferLocalAgyCli && store.agyAvailable {
-                        Button(store.isAgySyncing ? "同步中…" : "先同步本机 agy") {
+                        Button(store.isAgySyncing ? L10n.t("同步中…", "Syncing…") : L10n.t("先同步本机 agy", "Sync local agy")) {
                             store.refreshAgyUsageNow(reason: .manual, force: true)
                         }
                         .buttonStyle(.bordered)
                         .disabled(store.isAgySyncing)
                     }
-                    Button("绑定 Chrome 扩展") {
+                    Button(L10n.t("绑定 Chrome 扩展", "Bind Chrome Extension")) {
                         showBridgeSetup = true
                     }
                     .buttonStyle(.borderedProminent)
@@ -625,7 +656,12 @@ struct MenuBarContentView: View {
                     get: { store.preferLocalAgyCli },
                     set: { store.setPreferLocalAgyCli($0) }
                 )) {
-                    Text("优先本机 agy CLI（\(store.refreshIntervalMinutes) 分钟 / Stop 钩子）")
+                    Text(
+                        L10n.t(
+                            "优先本机 agy CLI（\(store.refreshIntervalMinutes) 分钟 / Stop 钩子）",
+                            "Prefer local agy CLI (\(store.refreshIntervalMinutes)m / Stop hook)"
+                        )
+                    )
                         .font(.system(size: 10.5))
                 }
                 .toggleStyle(.checkbox)
@@ -633,7 +669,7 @@ struct MenuBarContentView: View {
                 Spacer()
 
                 if store.preferLocalAgyCli && store.agyAvailable {
-                    Button(store.isAgySyncing ? "同步中…" : "同步 agy") {
+                    Button(store.isAgySyncing ? L10n.t("同步中…", "Syncing…") : L10n.t("同步 agy", "Sync agy")) {
                         store.refreshAgyUsageNow(reason: .manual, force: true)
                     }
                     .buttonStyle(.borderless)
@@ -776,20 +812,26 @@ struct MenuBarContentView: View {
     @ViewBuilder
     private var footerView: some View {
         HStack(spacing: 10) {
-            Button(showBridgeSetup ? "看板" : "绑定 Chrome") {
+            Button(showBridgeSetup ? L10n.t("看板", "Dashboard") : L10n.t("绑定 Chrome", "Bind Chrome")) {
                 showUpdates = false
                 showBridgeSetup.toggle()
             }
             .buttonStyle(.borderless)
             .font(.system(size: 11))
 
-            Button("快照目录") {
+            Button(L10n.t("快照目录", "Snapshots")) {
                 NSWorkspace.shared.open(store.snapshotDirURL)
             }
             .buttonStyle(.borderless)
             .font(.system(size: 11))
 
-            Button(showUpdates ? "返回看板" : updates.shouldNotify ? "发现新版本" : "检查更新") {
+            Button(
+                showUpdates
+                    ? L10n.t("返回看板", "Dashboard")
+                    : updates.shouldNotify
+                        ? L10n.t("发现新版本", "Update Available")
+                        : L10n.t("检查更新", "Updates")
+            ) {
                 showUpdates.toggle()
                 showBridgeSetup = false
                 if showUpdates && !updates.shouldNotify {
@@ -801,7 +843,7 @@ struct MenuBarContentView: View {
 
             Spacer()
 
-            Button("退出") {
+            Button(L10n.t("退出", "Quit")) {
                 NSApplication.shared.terminate(nil)
             }
             .buttonStyle(.borderless)
@@ -856,7 +898,7 @@ struct PlatformCardView: View {
                 if isAgyRunning {
                     HStack(spacing: 3) {
                         BreathingDotView(size: 5.5)
-                        Text("消耗中")
+                        Text(L10n.t("消耗中", "Active"))
                             .font(.system(size: 9.5, weight: .medium))
                     }
                     .padding(.horizontal, 5)
@@ -900,8 +942,14 @@ struct PlatformCardView: View {
             HStack {
                 Text(
                     platform.isCached
-                        ? "上次成功：\(SnapshotStore.formatRelativeTime(platform.lastSuccessAt))（缓存）"
-                        : "更新：\(SnapshotStore.formatRelativeTime(platform.lastSuccessAt))"
+                        ? L10n.t(
+                            "上次成功：\(SnapshotStore.formatRelativeTime(platform.lastSuccessAt))（缓存）",
+                            "Last synced: \(SnapshotStore.formatRelativeTime(platform.lastSuccessAt)) (cached)"
+                        )
+                        : L10n.t(
+                            "更新：\(SnapshotStore.formatRelativeTime(platform.lastSuccessAt))",
+                            "Updated: \(SnapshotStore.formatRelativeTime(platform.lastSuccessAt))"
+                        )
                 )
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
@@ -931,12 +979,12 @@ struct PlatformCardView: View {
     @ViewBuilder
     private var statusBadge: some View {
         let (text, color): (String, Color) = {
-            if platform.isCached { return ("刷新失败 · 缓存", .orange) }
+            if platform.isCached { return (L10n.t("刷新失败 · 缓存", "Failed · Cached"), .orange) }
             switch platform.status {
-            case "synced": return ("已同步", .green)
-            case "unauthenticated": return ("未登录", .red)
-            case "fallback": return ("刷新失败", .orange)
-            default: return ("待同步", .gray)
+            case "synced": return (L10n.t("已同步", "Synced"), .green)
+            case "unauthenticated": return (L10n.t("未登录", "Signed out"), .red)
+            case "fallback": return (L10n.t("刷新失败", "Failed"), .orange)
+            default: return (L10n.t("待同步", "Pending"), .gray)
             }
         }()
 
@@ -974,22 +1022,32 @@ struct QuotaBarView: View {
 
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
-                Text(bar.label + (isRemainingMode ? "剩余" : "已用"))
+                Text(bar.label + (L10n.isEnglish ? (isRemainingMode ? " left" : " used") : (isRemainingMode ? "剩余" : "已用")))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer()
                 HStack(spacing: 8) {
                     if hasPace {
-                        Text(String(format: "%.1f%% %@", abs(paceDelta), isOverdraft ? "透支" : "预留"))
+                        Text(
+                            String(
+                                format: "%.1f%% %@",
+                                abs(paceDelta),
+                                isOverdraft ? L10n.t("透支", "ahead") : L10n.t("预留", "reserve")
+                            )
+                        )
                             .font(.system(size: 10, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(isOverdraft ? .orange : .secondary)
                     }
                     Text(
-                        isRemainingMode
-                            ? "剩 \(bar.remainingPercent)% · 已用 \(bar.usedPercent)%"
-                            : "已用 \(bar.usedPercent)% · 剩 \(bar.remainingPercent)%"
+                        L10n.isEnglish
+                            ? (isRemainingMode
+                                ? "\(bar.remainingPercent)% left · \(bar.usedPercent)% used"
+                                : "\(bar.usedPercent)% used · \(bar.remainingPercent)% left")
+                            : (isRemainingMode
+                                ? "剩 \(bar.remainingPercent)% · 已用 \(bar.usedPercent)%"
+                                : "已用 \(bar.usedPercent)% · 剩 \(bar.remainingPercent)%")
                     )
                     .font(.system(size: 10.5, weight: .semibold))
                     .monospacedDigit()

@@ -1,12 +1,16 @@
 import { Cloud } from 'lucide-react';
+import { localizeMetricText, useLocale } from '../../../shared/i18n';
 import { CardShell } from './CardShell';
 import { UsageBar } from './UsageBar';
 import type { PlatformCardProps } from './types';
 
 export function GoogleOneCard(props: PlatformCardProps) {
   const { planMeta, record, daysUntilReset } = props;
-  const primaryText = record.metrics.primaryText || planMeta.defaultSummary;
-  const secondaryText = record.metrics.secondaryText || planMeta.defaultSecondary;
+  const locale = useLocale();
+  const isEn = locale === 'en';
+  const primaryText = localizeMetricText(record.metrics.primaryText, locale) || planMeta.defaultSummary;
+  const secondaryText = localizeMetricText(record.metrics.secondaryText, locale) || planMeta.defaultSecondary;
+  const resetInfo = localizeMetricText(record.metrics.resetInfo, locale);
 
   return (
     <CardShell
@@ -26,27 +30,32 @@ export function GoogleOneCard(props: PlatformCardProps) {
       </div>
 
       {typeof record.metrics.percent === 'number' && (
-        <UsageBar label="云盘空间占比" percent={record.metrics.percent} />
+        <UsageBar
+          label={isEn ? 'Storage Usage' : '云盘空间占比'}
+          percent={record.metrics.percent}
+        />
       )}
 
       {typeof record.metrics.secondaryPercent === 'number' && (
         <UsageBar
-          label="本月 AI Credits 消耗"
+          label={isEn ? 'Monthly AI Credits Used' : '本月 AI Credits 消耗'}
           percent={record.metrics.secondaryPercent}
           monthlyReset
           daysUntilReset={daysUntilReset}
         />
       )}
 
-      {record.metrics.resetInfo && (
+      {resetInfo && (
         <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-          {record.metrics.resetInfo}
+          {resetInfo}
         </p>
       )}
 
       {typeof record.metrics.percent !== 'number' && record.source !== 'manual' && (
         <p className="text-[11px] text-slate-400 dark:text-slate-500">
-          点击「刷新」从 Google One 存储页同步已用 GB 占比，或点击「校准」手动填入。
+          {isEn
+            ? 'Click Sync to fetch Google One storage usage, or Edit to enter manually.'
+            : '点击「刷新」从 Google One 存储页同步已用 GB 占比，或点击「校准」手动填入。'}
         </p>
       )}
     </CardShell>

@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sun,
 } from 'lucide-react';
+import { localizeMetricText, useLocale } from '../../shared/i18n';
 import type { PlanDefinition } from '../../shared/plans';
 import type { SyncProgressState, ThemeMode } from '../../shared/types';
 import { formatCooldown, formatRelativeTime } from '../../shared/utils';
@@ -56,6 +57,8 @@ export function Header({
   onToggleTheme,
   onSyncAll,
 }: HeaderProps) {
+  const locale = useLocale();
+  const isEn = locale === 'en';
   const badgeStyle =
     planSource === 'pending'
       ? PLAN_BADGE_STYLES.slate
@@ -102,7 +105,11 @@ export function Header({
                 <button
                   type="button"
                   onClick={onOpenUpdateModal}
-                  title={`发现新版本 v${availableUpdateVersion}，点击查看更新方式`}
+                  title={
+                    isEn
+                      ? `New version v${availableUpdateVersion} available — click to update`
+                      : `发现新版本 v${availableUpdateVersion}，点击查看更新方式`
+                  }
                   className="inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-500/25 active:scale-[0.97] dark:bg-emerald-500/20 dark:text-emerald-300 dark:hover:bg-emerald-500/30"
                 >
                   <ArrowUpCircle className="h-2.5 w-2.5" />
@@ -110,16 +117,17 @@ export function Header({
                 </button>
               ) : (
                 <span
-                  title="纯本地运行，零外发请求"
+                  title={isEn ? '100% local — zero external uploads' : '纯本地运行，零外发请求'}
                   className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
                 >
                   <ShieldCheck className="h-2.5 w-2.5" />
-                  本地安全
+                  {isEn ? 'Local Only' : '本地安全'}
                 </span>
               )}
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              最近刷新尝试：{formatRelativeTime(syncProgress.lastSyncedAt)}
+              {isEn ? 'Last sync: ' : '最近刷新尝试：'}
+              {formatRelativeTime(syncProgress.lastSyncedAt, nowMs, locale)}
             </p>
           </div>
         </div>
@@ -128,7 +136,11 @@ export function Header({
           <button
             type="button"
             onClick={onToggleTheme}
-            title={`切换到${isDark ? '浅色' : '深色'}（当前：${theme === 'system' ? '跟随系统' : isDark ? '深色' : '浅色'}）`}
+            title={
+              isEn
+                ? `Switch to ${isDark ? 'Light' : 'Dark'} (current: ${theme === 'system' ? 'System' : isDark ? 'Dark' : 'Light'})`
+                : `切换到${isDark ? '浅色' : '深色'}（当前：${theme === 'system' ? '跟随系统' : isDark ? '深色' : '浅色'}）`
+            }
             className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             {isDark ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
@@ -136,7 +148,15 @@ export function Header({
           <button
             type="button"
             onClick={onToggleView}
-            title={view === 'settings' ? '返回看板' : '设置与备份'}
+            title={
+              view === 'settings'
+                ? isEn
+                  ? 'Back to Dashboard'
+                  : '返回看板'
+                : isEn
+                  ? 'Settings & Backup'
+                  : '设置与备份'
+            }
             className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             {view === 'settings' ? (
@@ -156,19 +176,35 @@ export function Header({
               <span
                 className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-semibold ${badgeStyle}`}
               >
-                {planSource === 'pending' ? '待同步识别套餐' : plan.name}
+                {planSource === 'pending'
+                  ? isEn
+                    ? 'Pending Sync'
+                    : '待同步识别套餐'
+                  : plan.name}
               </span>
               <span className="text-[10px] text-slate-400 dark:text-slate-500">
                 {planSource === 'manual'
-                  ? '手动兜底'
+                  ? isEn
+                    ? 'Manual'
+                    : '手动兜底'
                   : planSource === 'detected'
-                    ? '自动识别'
-                    : '点击右侧同步'}
+                    ? isEn
+                      ? 'Auto'
+                      : '自动识别'
+                    : isEn
+                      ? 'Click Sync'
+                      : '点击右侧同步'}
               </span>
               {daysUntilReset !== null && resetDay !== null && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   <CalendarClock className="h-3 w-3 text-indigo-500" />
-                  {daysUntilReset === 0 ? '今日重置' : `${daysUntilReset} 天后重置`}
+                  {daysUntilReset === 0
+                    ? isEn
+                      ? 'Resets today'
+                      : '今日重置'
+                    : isEn
+                      ? `Resets in ${daysUntilReset}d`
+                      : `${daysUntilReset} 天后重置`}
                 </span>
               )}
             </div>
@@ -189,17 +225,26 @@ export function Header({
                 className={`h-3.5 w-3.5 ${syncProgress.running ? 'animate-spin will-change-transform' : ''}`}
               />
               {syncProgress.running
-                ? `同步中 ${syncProgress.currentStep}/${syncProgress.totalSteps}`
+                ? isEn
+                  ? `Syncing ${syncProgress.currentStep}/${syncProgress.totalSteps}`
+                  : `同步中 ${syncProgress.currentStep}/${syncProgress.totalSteps}`
                 : inCooldown
-                  ? `冷却 ${formatCooldown(cooldownRemainingMs)}`
-                  : '一键同步'}
+                  ? isEn
+                    ? `Wait ${formatCooldown(cooldownRemainingMs, locale)}`
+                    : `冷却 ${formatCooldown(cooldownRemainingMs, locale)}`
+                  : isEn
+                    ? 'Sync All'
+                    : '一键同步'}
             </button>
           </div>
 
           {syncProgress.running && (
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px] text-indigo-600 dark:text-indigo-400">
-                <span className="truncate">{syncProgress.currentLabel || '正在静默同步…'}</span>
+                <span className="truncate">
+                  {localizeMetricText(syncProgress.currentLabel, locale) ||
+                    (isEn ? 'Syncing silently…' : '正在静默同步…')}
+                </span>
                 <span className="shrink-0 font-medium">{progressPercent}%</span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-100 dark:bg-indigo-950">

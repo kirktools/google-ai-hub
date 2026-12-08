@@ -48,6 +48,7 @@ export function createInitialState(): HubStorageState {
       manualPlanOverride: null,
       manualResetDay: null,
       theme: 'system',
+      language: 'system',
       progressBarMode: 'remaining',
       showUsagePace: true,
       cardOrder: [...DEFAULT_CARD_ORDER],
@@ -105,6 +106,10 @@ export function normalizeState(raw: unknown): HubStorageState {
     typeof rawInterval === 'number' && rawInterval >= 60 ? Math.floor(rawInterval) : 0;
   mergedSettings.progressBarMode =
     mergedSettings.progressBarMode === 'used' ? 'used' : 'remaining';
+  mergedSettings.language =
+    mergedSettings.language === 'zh' || mergedSettings.language === 'en'
+      ? mergedSettings.language
+      : 'system';
   mergedSettings.showUsagePace = mergedSettings.showUsagePace !== false;
   mergedSettings.desktopShareEnabled = Boolean(mergedSettings.desktopShareEnabled);
 

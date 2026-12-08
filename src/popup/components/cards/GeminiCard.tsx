@@ -1,4 +1,5 @@
 import { Sparkles } from 'lucide-react';
+import { localizeMetricText, useLocale } from '../../../shared/i18n';
 import { computeUsagePace } from '../../../shared/pace';
 import { CardShell } from './CardShell';
 import { UsageBar } from './UsageBar';
@@ -6,8 +7,11 @@ import type { PlatformCardProps } from './types';
 
 export function GeminiCard(props: PlatformCardProps) {
   const { planMeta, record } = props;
-  const primaryText = record.metrics.primaryText || planMeta.defaultSummary;
-  const secondaryText = record.metrics.secondaryText || planMeta.defaultSecondary;
+  const locale = useLocale();
+  const isEn = locale === 'en';
+  const primaryText = localizeMetricText(record.metrics.primaryText, locale) || planMeta.defaultSummary;
+  const secondaryText = localizeMetricText(record.metrics.secondaryText, locale) || planMeta.defaultSecondary;
+  const resetInfo = localizeMetricText(record.metrics.resetInfo, locale);
 
   return (
     <CardShell
@@ -28,7 +32,15 @@ export function GeminiCard(props: PlatformCardProps) {
 
       {typeof record.metrics.percent === 'number' && (
         <UsageBar
-          label={record.source === 'manual' ? '手动记录用量占比' : '当前 5 小时窗口已用'}
+          label={
+            record.source === 'manual'
+              ? isEn
+                ? 'Manual Usage'
+                : '手动记录用量占比'
+              : isEn
+                ? '5h Window Used'
+                : '当前 5 小时窗口已用'
+          }
           percent={record.metrics.percent}
           pace={
             record.source === 'manual'
@@ -45,7 +57,7 @@ export function GeminiCard(props: PlatformCardProps) {
 
       {typeof record.metrics.secondaryPercent === 'number' && (
         <UsageBar
-          label="每周限额已用"
+          label={isEn ? 'Weekly Limit Used' : '每周限额已用'}
           percent={record.metrics.secondaryPercent}
           pace={computeUsagePace(
             record.metrics.secondaryPercent,
@@ -56,9 +68,9 @@ export function GeminiCard(props: PlatformCardProps) {
         />
       )}
 
-      {record.metrics.resetInfo && (
+      {resetInfo && (
         <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-          {record.metrics.resetInfo}
+          {resetInfo}
         </p>
       )}
     </CardShell>
