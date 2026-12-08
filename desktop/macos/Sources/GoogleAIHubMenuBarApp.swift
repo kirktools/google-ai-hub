@@ -460,13 +460,13 @@ struct MenuBarContentView: View {
                 Image(nsImage: nsIcon)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 26, height: 26)
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .frame(width: 28, height: 28)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             } else {
                 Image(systemName: "sparkles")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 28, height: 28)
                     .background(
                         LinearGradient(
                             colors: [Color.blue, Color.indigo, Color.purple],
@@ -474,20 +474,20 @@ struct MenuBarContentView: View {
                             endPoint: .bottomTrailing
                         )
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text("Google AI Hub")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13.5, weight: .semibold))
                     if case .loaded(let snap) = store.loadState {
                         Text(snap.plan.name)
                             .font(.system(size: 10, weight: .semibold))
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(Color.indigo.opacity(0.14))
-                            .foregroundStyle(.indigo)
+                            .background(Color.accentColor.opacity(0.14))
+                            .foregroundStyle(Color.accentColor)
                             .clipShape(Capsule())
                     }
                     if store.isAgyRunning {
@@ -673,8 +673,8 @@ struct MenuBarContentView: View {
                         store.refreshAgyUsageNow(reason: .manual, force: true)
                     }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.indigo)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
                     .disabled(store.isAgySyncing)
                 }
             }
@@ -686,14 +686,14 @@ struct MenuBarContentView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(Color(NSColor.controlBackgroundColor).opacity(0.7))
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background(Color(NSColor.controlBackgroundColor).opacity(0.72))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(0.07), lineWidth: 0.75)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var localAgyHintText: String? {
@@ -933,7 +933,7 @@ struct PlatformCardView: View {
                         if let reset = group.resetText, !reset.isEmpty {
                             Text(reset)
                                 .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.indigo)
+                                .foregroundStyle(Color.accentColor)
                         }
                     }
                 }
@@ -967,13 +967,13 @@ struct PlatformCardView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(12)
         .background(Color(NSColor.controlBackgroundColor))
         .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     @ViewBuilder
@@ -1015,12 +1015,12 @@ struct QuotaBarView: View {
         let barColor: Color = bar.usedPercent >= 85
             ? Color(red: 0.94, green: 0.30, blue: 0.38)
             : isOverdraft
-                ? Color(red: 0.92, green: 0.68, blue: 0.12)
+                ? Color(red: 0.94, green: 0.65, blue: 0.08)
                 : (isRemainingMode
-                    ? Color(red: 0.10, green: 0.72, blue: 0.56)
-                    : Color(red: 0.38, green: 0.42, blue: 0.95))
+                    ? Color(red: 0.08, green: 0.73, blue: 0.52)
+                    : Color.accentColor)
 
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text(bar.label + (L10n.isEnglish ? (isRemainingMode ? " left" : " used") : (isRemainingMode ? "剩余" : "已用")))
                     .font(.system(size: 10.5))
@@ -1038,7 +1038,7 @@ struct QuotaBarView: View {
                         )
                             .font(.system(size: 10, weight: .medium))
                             .monospacedDigit()
-                            .foregroundStyle(isOverdraft ? .orange : .secondary)
+                            .foregroundStyle(isOverdraft ? .orange : Color(red: 0.08, green: 0.73, blue: 0.52))
                     }
                     Text(
                         L10n.isEnglish
@@ -1066,6 +1066,7 @@ struct QuotaBarView: View {
                                 geo.size.width * CGFloat(displayPercent) / 100.0
                             )
                         )
+                        .animation(.spring(response: 0.38, dampingFraction: 1.0), value: displayPercent)
                     if let tick = tickPercent, tick > 1, tick < 99 {
                         Rectangle()
                             .fill(Color.primary.opacity(0.75))
