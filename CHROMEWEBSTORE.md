@@ -152,4 +152,4 @@ No — all quota snapshots and preferences are read locally and stored exclusive
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.0.10 | 2026-12-09 | Initial Chrome Web Store submission: renamed to Quota Hub for Google AI, shortened EN description to 125 chars, auto-disabled GitHub manual update prompt on CWS builds, added bilingual privacy policy and 1280×800 store assets. | Draft |
+| 1.1.0 | 2026-12-09 | Initial Chrome Web Store submission: renamed to Quota Hub for Google AI, shortened EN description to 125 chars, auto-disabled GitHub manual update prompt on CWS builds, added bilingual privacy policy and 1280×800 store assets. | Draft |
