@@ -247,4 +247,50 @@ describe('storage 状态写入串行化与死锁判定', () => {
     // 持久化快照读取后保持 STORAGE_KEY 可兼容旧字段
     assert.equal(STORAGE_KEY, 'google_ai_hub_state_v1');
   });
+
+  it('navigator.locks.request 本身抛出 SecurityError 时降级执行一次，task 内部抛出 SecurityError 时直接透传不重入', async () => {
+    const prevNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const setMockLocks = (request: (name: string, cb: () => Promise<unknown>) => Promise<unknown>) => {
+      Object.defineProperty(globalThis, 'navigator', {
+        value: { locks: { request } },
+        configurable: true,
+        writable: true,
+      });
+    };
+
+    try {
+      // 场景 1：locks.request 本身抛 SecurityError（尚未进入回调）-> 降级为无锁执行一次 task
+      setMockLocks(async () => {
+        throw new DOMException('locks blocked by origin policy', 'SecurityError');
+      });
+      let fallbackCalls = 0;
+      const fallbackResult = await withStateLock(async () => {
+        fallbackCalls += 1;
+        return 'ok-without-lock';
+      });
+      assert.equal(fallbackResult, 'ok-without-lock');
+      assert.equal(fallbackCalls, 1);
+
+      // 场景 2：已进入回调后 task 内部抛 SecurityError -> 直接透传异常，绝不二次执行 task
+      setMockLocks(async (_name, cb) => cb());
+      let innerCalls = 0;
+      await assert.rejects(
+        withStateLock(async () => {
+          innerCalls += 1;
+          throw new DOMException('inner task security error', 'SecurityError');
+        }),
+        (err: unknown) =>
+          err instanceof DOMException &&
+          err.name === 'SecurityError' &&
+          err.message === 'inner task security error'
+      );
+      assert.equal(innerCalls, 1);
+    } finally {
+      if (prevNavigatorDesc) {
+        Object.defineProperty(globalThis, 'navigator', prevNavigatorDesc);
+      } else {
+        delete (globalThis as Record<string, unknown>).navigator;
+      }
+    }
+  });
 });

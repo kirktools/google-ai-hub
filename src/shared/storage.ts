@@ -21,10 +21,19 @@ let stateWriteQueue: Promise<void> = Promise.resolve();
 async function runWithCrossContextLock<T>(task: () => Promise<T>): Promise<T> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (locks && typeof locks.request === 'function') {
+    let entered = false;
     try {
-      return await locks.request(STORAGE_KEY, () => task());
+      return await locks.request(STORAGE_KEY, () => {
+        entered = true;
+        return task();
+      });
     } catch (err) {
-      if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'SecurityError') {
+      if (
+        !entered &&
+        typeof DOMException !== 'undefined' &&
+        err instanceof DOMException &&
+        err.name === 'SecurityError'
+      ) {
         return task();
       }
       throw err;

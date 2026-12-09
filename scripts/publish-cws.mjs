@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const DEFAULT_EXTENSION_ID = 'pcikojpobkohmeahagbdimhofmcddbbg';
 // Chrome Web Store API v2 支持的模式：
@@ -13,12 +14,12 @@ const IN_PROGRESS_STATES = new Set(['IN_PROGRESS', 'UPLOAD_IN_PROGRESS']);
 const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_ATTEMPTS = 20;
 
-function parseArgs(argv) {
+function parseArgs(argv, env = process.env) {
   const opts = {
     zip: 'release/google-ai-hub-chrome.zip',
-    mode: process.env.CWS_PUBLISH_MODE || 'publish',
-    expectedVersion: (process.env.CWS_EXPECTED_VERSION || '').trim().replace(/^v/i, ''),
-    expectedSha256: (process.env.CWS_EXPECTED_SHA256 || '').trim().toLowerCase(),
+    mode: env.CWS_PUBLISH_MODE || 'publish',
+    expectedVersion: (env.CWS_EXPECTED_VERSION || '').trim().replace(/^v/i, ''),
+    expectedSha256: (env.CWS_EXPECTED_SHA256 || '').trim().toLowerCase(),
     dryRun: false,
     allowMissingSecrets: false,
   };
@@ -48,8 +49,8 @@ function parseArgs(argv) {
   return opts;
 }
 
-function writeSummary(markdown) {
-  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+function writeSummary(markdown, env = process.env) {
+  const summaryPath = env.GITHUB_STEP_SUMMARY;
   if (!summaryPath) return;
   try {
     appendFileSync(summaryPath, `${markdown}\n`, 'utf8');
@@ -84,14 +85,14 @@ function readManifestVersionFromZip(zipPath) {
   return manifest.version.trim();
 }
 
-async function fetchAccessToken({ clientId, clientSecret, refreshToken }) {
+async function fetchAccessToken({ clientId, clientSecret, refreshToken, fetchImpl = fetch }) {
   const body = new URLSearchParams({
     client_id: clientId,
     client_secret: clientSecret,
     refresh_token: refreshToken,
     grant_type: 'refresh_token',
   });
-  const resp = await fetch('https://oauth2.googleapis.com/token', {
+  const resp = await fetchImpl('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
@@ -110,107 +111,115 @@ async function fetchAccessToken({ clientId, clientSecret, refreshToken }) {
   return data.access_token;
 }
 
-async function uploadZipV2({ publisherId, extensionId, accessToken, zipBuffer }) {
-  const url = `https://chromewebstore.googleapis.com/upload/v2/publishers/${encodeURIComponent(publisherId)}/items/${encodeURIComponent(extensionId)}:upload`;
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/zip',
-    },
-    body: zipBuffer,
-  });
-  const text = await resp.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error(`上传扩展包到 Chrome Web Store API v2 失败（HTTP ${resp.status}）：${text.slice(0, 300)}`);
-  }
-  if (!resp.ok || data.uploadState === 'FAILED') {
-    const detail = data.error?.message || text.slice(0, 400);
-    throw new Error(`上传扩展包失败（uploadState=${data.uploadState || resp.status}）：${detail}`);
-  }
-  return data;
-}
+function createCwsClient({ publisherId, extensionId, accessToken, fetchImpl = fetch }) {
+  const itemPath = `publishers/${encodeURIComponent(publisherId)}/items/${encodeURIComponent(extensionId)}`;
+  const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
-async function fetchStatusV2({ publisherId, extensionId, accessToken }) {
-  const url = `https://chromewebstore.googleapis.com/v2/publishers/${encodeURIComponent(publisherId)}/items/${encodeURIComponent(extensionId)}:fetchStatus`;
-  const resp = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
-  const text = await resp.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error(`查询 Chrome Web Store API v2 状态失败（HTTP ${resp.status}）：${text.slice(0, 300)}`);
-  }
-  if (!resp.ok) {
-    const detail = data.error?.message || text.slice(0, 400);
-    throw new Error(`查询商店状态失败（HTTP ${resp.status}）：${detail}`);
-  }
-  return data;
-}
-
-async function waitForAsyncUpload({ publisherId, extensionId, accessToken }) {
-  for (let attempt = 1; attempt <= POLL_MAX_ATTEMPTS; attempt++) {
-    await sleep(POLL_INTERVAL_MS);
-    const status = await fetchStatusV2({ publisherId, extensionId, accessToken });
-    const state = status.lastAsyncUploadState;
-    console.log(`   轮询异步上传状态（${attempt}/${POLL_MAX_ATTEMPTS}）：lastAsyncUploadState=${state || 'UNKNOWN'}`);
-    if (state === 'SUCCEEDED') {
-      return status;
+  async function uploadZip(zipBuffer) {
+    const url = `https://chromewebstore.googleapis.com/upload/v2/${itemPath}:upload`;
+    const resp = await fetchImpl(url, {
+      method: 'POST',
+      headers: {
+        ...authHeaders,
+        'Content-Type': 'application/zip',
+      },
+      body: zipBuffer,
+    });
+    const text = await resp.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error(`上传扩展包到 Chrome Web Store API v2 失败（HTTP ${resp.status}）：${text.slice(0, 300)}`);
     }
-    if (state === 'FAILED' || state === 'NOT_FOUND') {
-      throw new Error(`异步上传处理失败（lastAsyncUploadState=${state}），请前往 Chrome Web Store 开发者后台查看详情。`);
+    if (!resp.ok || data.uploadState === 'FAILED') {
+      const detail = data.error?.message || text.slice(0, 400);
+      throw new Error(`上传扩展包失败（uploadState=${data.uploadState || resp.status}）：${detail}`);
     }
-    if (!IN_PROGRESS_STATES.has(state)) {
-      throw new Error(`收到未预期的异步上传状态：${state || 'UNKNOWN'}`);
-    }
+    return data;
   }
-  throw new Error(`等待异步上传完成超时（已轮询 ${POLL_MAX_ATTEMPTS} 次），请前往开发者后台确认状态后再发布。`);
+
+  async function fetchStatus() {
+    const url = `https://chromewebstore.googleapis.com/v2/${itemPath}:fetchStatus`;
+    const resp = await fetchImpl(url, {
+      method: 'GET',
+      headers: authHeaders,
+    });
+    const text = await resp.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error(`查询 Chrome Web Store API v2 状态失败（HTTP ${resp.status}）：${text.slice(0, 300)}`);
+    }
+    if (!resp.ok) {
+      const detail = data.error?.message || text.slice(0, 400);
+      throw new Error(`查询商店状态失败（HTTP ${resp.status}）：${detail}`);
+    }
+    return data;
+  }
+
+  async function waitForAsyncUpload(sleepImpl = sleep) {
+    for (let attempt = 1; attempt <= POLL_MAX_ATTEMPTS; attempt++) {
+      await sleepImpl(POLL_INTERVAL_MS);
+      const status = await fetchStatus();
+      const state = status.lastAsyncUploadState;
+      console.log(`   轮询异步上传状态（${attempt}/${POLL_MAX_ATTEMPTS}）：lastAsyncUploadState=${state || 'UNKNOWN'}`);
+      if (state === 'SUCCEEDED') {
+        return status;
+      }
+      if (state === 'FAILED' || state === 'NOT_FOUND') {
+        throw new Error(`异步上传处理失败（lastAsyncUploadState=${state}），请前往 Chrome Web Store 开发者后台查看详情。`);
+      }
+      if (!IN_PROGRESS_STATES.has(state)) {
+        throw new Error(`收到未预期的异步上传状态：${state || 'UNKNOWN'}`);
+      }
+    }
+    throw new Error(`等待异步上传完成超时（已轮询 ${POLL_MAX_ATTEMPTS} 次），请前往开发者后台确认状态后再发布。`);
+  }
+
+  async function publish(publishType) {
+    const url = `https://chromewebstore.googleapis.com/v2/${itemPath}:publish`;
+    const resp = await fetchImpl(url, {
+      method: 'POST',
+      headers: {
+        ...authHeaders,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ publishType }),
+    });
+    const text = await resp.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error(`提交 Chrome Web Store API v2 发布失败（HTTP ${resp.status}）：${text.slice(0, 300)}`);
+    }
+    if (!resp.ok) {
+      const detail = data.error?.message || text.slice(0, 400);
+      throw new Error(`提交商店发布失败（HTTP ${resp.status}）：${detail}`);
+    }
+    return data;
+  }
+
+  return { uploadZip, fetchStatus, waitForAsyncUpload, publish };
 }
 
-async function publishItemV2({ publisherId, extensionId, accessToken, publishType }) {
-  const url = `https://chromewebstore.googleapis.com/v2/publishers/${encodeURIComponent(publisherId)}/items/${encodeURIComponent(extensionId)}:publish`;
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ publishType }),
-  });
-  const text = await resp.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error(`提交 Chrome Web Store API v2 发布失败（HTTP ${resp.status}）：${text.slice(0, 300)}`);
-  }
-  if (!resp.ok) {
-    const detail = data.error?.message || text.slice(0, 400);
-    throw new Error(`提交商店发布失败（HTTP ${resp.status}）：${detail}`);
-  }
-  return data;
-}
-
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+export async function runPublish(
+  argv = process.argv.slice(2),
+  { fetchImpl = fetch, sleepImpl = sleep, env = process.env, cwd = process.cwd() } = {}
+) {
+  const opts = parseArgs(argv, env);
   if (!VALID_MODES.has(opts.mode)) {
     throw new Error(`不支持的发布模式：${opts.mode}（可选：publish / staged / draft）`);
   }
 
-  const extensionId = (process.env.CHROME_EXTENSION_ID || DEFAULT_EXTENSION_ID).trim();
+  const extensionId = (env.CHROME_EXTENSION_ID || DEFAULT_EXTENSION_ID).trim();
   if (!/^[a-p]{32}$/.test(extensionId)) {
     throw new Error(`无效的 CHROME_EXTENSION_ID：${extensionId}（应为 32 位小写 a-p 字母）`);
   }
 
-  const zipPath = resolve(process.cwd(), opts.zip);
+  const zipPath = resolve(cwd, opts.zip);
   if (!existsSync(zipPath)) {
     throw new Error(`找不到扩展压缩包：${zipPath}`);
   }
@@ -234,10 +243,10 @@ async function main() {
     );
   }
 
-  const publisherId = (process.env.CHROME_PUBLISHER_ID || '').trim();
-  const clientId = (process.env.CHROME_CLIENT_ID || '').trim();
-  const clientSecret = (process.env.CHROME_CLIENT_SECRET || '').trim();
-  const refreshToken = (process.env.CHROME_REFRESH_TOKEN || '').trim();
+  const publisherId = (env.CHROME_PUBLISHER_ID || '').trim();
+  const clientId = (env.CHROME_CLIENT_ID || '').trim();
+  const clientSecret = (env.CHROME_CLIENT_SECRET || '').trim();
+  const refreshToken = (env.CHROME_REFRESH_TOKEN || '').trim();
   const missingSecrets = [
     !publisherId && 'CHROME_PUBLISHER_ID',
     !clientId && 'CHROME_CLIENT_ID',
@@ -260,7 +269,7 @@ async function main() {
     console.log(
       `  - 凭据状态: ${missingSecrets.length === 0 ? '已就绪' : `缺少 ${missingSecrets.join(', ')}`}`
     );
-    return;
+    return { status: 'dry_run' };
   }
 
   if (missingSecrets.length > 0) {
@@ -268,27 +277,31 @@ async function main() {
     if (opts.allowMissingSecrets) {
       console.log(`::notice::${msg} 已跳过本次商店自动发布，不影响 GitHub Release。`);
       writeSummary(
-        `### Chrome 应用商店自动发布：已跳过\n\n未检测到以下 Environment Secrets：\`${missingSecrets.join('`, `')}\`。\n\n配置完成后，可在 GitHub Actions 手动运行 **Publish to Chrome Web Store** 或推送新的 \`v*.*.*\` 标签自动发布。`
+        `### Chrome 应用商店自动发布：已跳过\n\n未检测到以下 Environment Secrets：\`${missingSecrets.join('`, `')}\`。\n\n配置完成后，可在 GitHub Actions 手动运行 **Publish to Chrome Web Store** 或推送新的 \`v*.*.*\` 标签自动发布。`,
+        env
       );
-      return;
+      return { status: 'skipped' };
     }
     throw new Error(msg);
   }
 
   console.log(`==> 正在获取 Chrome Web Store OAuth2 访问令牌（Extension ID: ${extensionId}, v${manifestVersion}）...`);
-  const accessToken = await fetchAccessToken({ clientId, clientSecret, refreshToken });
+  const accessToken = await fetchAccessToken({ clientId, clientSecret, refreshToken, fetchImpl });
+  const cws = createCwsClient({ publisherId, extensionId, accessToken, fetchImpl });
 
   console.log(`==> 正在通过 API v2 上传扩展包 ${opts.zip} (${stat.size} bytes, sha256=${actualSha256.slice(0, 12)}…) ...`);
-  const uploadResult = await uploadZipV2({ publisherId, extensionId, accessToken, zipBuffer });
+  const uploadResult = await cws.uploadZip(zipBuffer);
   console.log(
-    `==> 上传响应：uploadState=${uploadResult.uploadState || 'UNKNOWN'}, crxVersion=${uploadResult.crxVersion || manifestVersion}`
+    `==> 上传响应：uploadState=${uploadResult.uploadState || 'MISSING'}, crxVersion=${uploadResult.crxVersion || manifestVersion}`
   );
 
   if (IN_PROGRESS_STATES.has(uploadResult.uploadState)) {
     console.log('==> 上传处于异步处理中，开始轮询 fetchStatus...');
-    await waitForAsyncUpload({ publisherId, extensionId, accessToken });
-  } else if (uploadResult.uploadState && uploadResult.uploadState !== 'SUCCEEDED') {
-    throw new Error(`上传返回非成功状态：uploadState=${uploadResult.uploadState}`);
+    await cws.waitForAsyncUpload(sleepImpl);
+  } else if (uploadResult.uploadState !== 'SUCCEEDED') {
+    throw new Error(
+      `上传未确认成功（uploadState=${uploadResult.uploadState || 'MISSING'}），已中止发布。`
+    );
   }
   console.log('✅ 扩展包上传完成。');
 
@@ -297,13 +310,14 @@ async function main() {
   if (opts.mode === 'draft') {
     console.log('📦 当前为 draft 模式，已仅上传草稿，未提交审核发布。请前往开发者后台查看：https://chrome.google.com/webstore/devconsole');
     writeSummary(
-      `### Chrome 应用商店自动上传（API v2）：草稿已更新\n\n- **Extension ID**: \`${extensionId}\`\n- **版本**: \`${manifestVersion}\`\n- **SHA-256**: \`${actualSha256}\`\n- **模式**: \`draft\`（仅上传草稿，未提交发布）\n- **商店页面**: ${storeUrl}`
+      `### Chrome 应用商店自动上传（API v2）：草稿已更新\n\n- **Extension ID**: \`${extensionId}\`\n- **版本**: \`${manifestVersion}\`\n- **SHA-256**: \`${actualSha256}\`\n- **模式**: \`draft\`（仅上传草稿，未提交发布）\n- **商店页面**: ${storeUrl}`,
+      env
     );
-    return;
+    return { status: 'draft' };
   }
 
   console.log(`==> 正在通过 API v2 提交发布（publishType=${publishType}）...`);
-  const publishResult = await publishItemV2({ publisherId, extensionId, accessToken, publishType });
+  const publishResult = await cws.publish(publishType);
   const warnings = publishResult.warningInfo?.warnings;
   if (Array.isArray(warnings) && warnings.length > 0) {
     for (const w of warnings) {
@@ -314,11 +328,16 @@ async function main() {
   console.log(`   商店地址：${storeUrl}`);
 
   writeSummary(
-    `### Chrome 应用商店自动发布（API v2）：已提交\n\n- **Extension ID**: \`${extensionId}\`\n- **版本**: \`${manifestVersion}\`\n- **SHA-256**: \`${actualSha256}\`\n- **发布类型**: \`${publishType}\`\n- **返回状态**: \`${publishResult.state || 'SUBMITTED'}\`\n- **商店页面**: ${storeUrl}`
+    `### Chrome 应用商店自动发布（API v2）：已提交\n\n- **Extension ID**: \`${extensionId}\`\n- **版本**: \`${manifestVersion}\`\n- **SHA-256**: \`${actualSha256}\`\n- **发布类型**: \`${publishType}\`\n- **返回状态**: \`${publishResult.state || 'SUBMITTED'}\`\n- **商店页面**: ${storeUrl}`,
+    env
   );
+  return { status: 'published', publishState: publishResult.state || 'SUBMITTED' };
 }
 
-main().catch((err) => {
-  console.error(`❌ ${err.message}`);
-  process.exit(1);
-});
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  runPublish().catch((err) => {
+    console.error(`❌ ${err.message}`);
+    process.exit(1);
+  });
+}

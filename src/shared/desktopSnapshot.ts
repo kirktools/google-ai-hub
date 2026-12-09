@@ -1,5 +1,5 @@
 import { BENEFIT_CATALOG, PLAN_DEFINITIONS } from './plans';
-import { computeUsagePace, type PaceWindowKind } from './pace';
+import { computeUsagePace, formatResetInfoWithExpiry, type PaceWindowKind } from './pace';
 import type {
   BenefitRecord,
   DesktopBridgeStatus,
@@ -72,6 +72,16 @@ const SYNCABLE_IDS: SyncableBenefitId[] = [
   'notebooklm',
 ];
 
+const ROLLING_WINDOW_CONFIG: Partial<
+  Record<
+    SyncableBenefitId,
+    { primary: PaceWindowKind; secondary: PaceWindowKind; kinds: readonly PaceWindowKind[] }
+  >
+> = {
+  gemini: { primary: '5h', secondary: 'weekly', kinds: ['5h', 'weekly'] },
+  notebooklm: { primary: 'daily', secondary: 'weekly', kinds: ['daily', 'weekly'] },
+};
+
 function clampPercent(n: number): number {
   return Math.min(100, Math.max(0, Math.round(n)));
 }
@@ -91,11 +101,12 @@ function makeBar(
   key: string,
   label: string,
   usedPercent: number,
-  paceSpec?: { resetInfo?: string; kind: PaceWindowKind; refMs?: number | null }
+  paceSpec?: { resetInfo?: string; kind: PaceWindowKind; refMs?: number | null },
+  nowMs?: number
 ): SnapshotBarEntry {
   const used = clampPercent(usedPercent);
   const pace = paceSpec
-    ? computeUsagePace(used, paceSpec.resetInfo, paceSpec.kind, paceSpec.refMs)
+    ? computeUsagePace(used, paceSpec.resetInfo, paceSpec.kind, paceSpec.refMs, nowMs)
     : null;
   return {
     key,
@@ -111,9 +122,28 @@ function makeBar(
   };
 }
 
+function formatSnapshotResetText(
+  rawResetInfo: string | undefined,
+  kinds: readonly PaceWindowKind[],
+  referenceMs: number | null | undefined,
+  nowMs: number
+): string | undefined {
+  if (!rawResetInfo) return undefined;
+  const formatted = formatResetInfoWithExpiry(
+    rawResetInfo,
+    kinds,
+    referenceMs,
+    (seg) => seg,
+    nowMs,
+    'zh'
+  ).text;
+  return sanitizeShortText(formatted);
+}
+
 function buildPlatformGroups(
   id: SyncableBenefitId,
-  rec: BenefitRecord
+  rec: BenefitRecord,
+  nowMs: number
 ): SnapshotQuotaGroup[] {
   const m = rec.metrics;
   const groups: SnapshotQuotaGroup[] = [];
@@ -122,27 +152,39 @@ function buildPlatformGroups(
     const geminiBars: SnapshotBarEntry[] = [];
     if (typeof m.percent === 'number') {
       geminiBars.push(
-        makeBar('gemini_5h', '5 小时窗口', m.percent, {
-          resetInfo: m.resetInfo,
-          kind: '5h',
-          refMs: rec.updatedAt,
-        })
+        makeBar(
+          'gemini_5h',
+          '5 小时窗口',
+          m.percent,
+          {
+            resetInfo: m.resetInfo,
+            kind: '5h',
+            refMs: rec.updatedAt,
+          },
+          nowMs
+        )
       );
     }
     if (typeof m.secondaryPercent === 'number') {
       geminiBars.push(
-        makeBar('gemini_weekly', '每周限额', m.secondaryPercent, {
-          resetInfo: m.resetInfo,
-          kind: 'weekly',
-          refMs: rec.updatedAt,
-        })
+        makeBar(
+          'gemini_weekly',
+          '每周限额',
+          m.secondaryPercent,
+          {
+            resetInfo: m.resetInfo,
+            kind: 'weekly',
+            refMs: rec.updatedAt,
+          },
+          nowMs
+        )
       );
     }
     if (geminiBars.length > 0) {
       groups.push({
         title: 'Gemini 模型',
         bars: geminiBars,
-        resetText: sanitizeShortText(m.resetInfo),
+        resetText: formatSnapshotResetText(m.resetInfo, ['5h', 'weekly'], rec.updatedAt, nowMs),
       });
     }
 
@@ -154,11 +196,17 @@ function buildPlatformGroups(
           .replace(/已用$/, '');
         const kind: PaceWindowKind = /每周|weekly/i.test(cleanLabel) ? 'weekly' : '5h';
         claudeBars.push(
-          makeBar(`claude_${idx}`, cleanLabel, b.percent, {
-            resetInfo: m.secondaryResetInfo,
-            kind,
-            refMs: rec.updatedAt,
-          })
+          makeBar(
+            `claude_${idx}`,
+            cleanLabel,
+            b.percent,
+            {
+              resetInfo: m.secondaryResetInfo,
+              kind,
+              refMs: rec.updatedAt,
+            },
+            nowMs
+          )
         );
       });
     }
@@ -166,12 +214,18 @@ function buildPlatformGroups(
       groups.push({
         title: 'Claude / GPT 模型',
         bars: claudeBars,
-        resetText: sanitizeShortText(m.secondaryResetInfo),
+        resetText: formatSnapshotResetText(
+          m.secondaryResetInfo,
+          ['5h', 'weekly'],
+          rec.updatedAt,
+          nowMs
+        ),
       });
     }
     return groups;
   }
 
+  const windowConfig = ROLLING_WINDOW_CONFIG[id];
   const bars: SnapshotBarEntry[] = [];
   if (typeof m.percent === 'number') {
     const labelMap: Record<Exclude<SyncableBenefitId, 'antigravity'>, string> = {
@@ -182,13 +236,10 @@ function buildPlatformGroups(
       colab: '计算单元',
       notebooklm: '本日 AI 用量',
     };
-    const primaryPace =
-      id === 'gemini'
-        ? { resetInfo: m.resetInfo, kind: '5h' as const, refMs: rec.updatedAt }
-        : id === 'notebooklm'
-          ? { resetInfo: m.resetInfo, kind: 'daily' as const, refMs: rec.updatedAt }
-          : undefined;
-    bars.push(makeBar('primary', labelMap[id], m.percent, primaryPace));
+    const primaryPace = windowConfig
+      ? { resetInfo: m.resetInfo, kind: windowConfig.primary, refMs: rec.updatedAt }
+      : undefined;
+    bars.push(makeBar('primary', labelMap[id], m.percent, primaryPace, nowMs));
   }
 
   if (typeof m.secondaryPercent === 'number') {
@@ -198,18 +249,20 @@ function buildPlatformGroups(
       flow: '今日赠送点数',
       notebooklm: '每周限额',
     };
-    const secondaryPace =
-      id === 'gemini' || id === 'notebooklm'
-        ? { resetInfo: m.resetInfo, kind: 'weekly' as const, refMs: rec.updatedAt }
-        : undefined;
-    bars.push(makeBar('secondary', secondaryMap[id] ?? '附加额度', m.secondaryPercent, secondaryPace));
+    const secondaryPace = windowConfig
+      ? { resetInfo: m.resetInfo, kind: windowConfig.secondary, refMs: rec.updatedAt }
+      : undefined;
+    bars.push(makeBar('secondary', secondaryMap[id] ?? '附加额度', m.secondaryPercent, secondaryPace, nowMs));
   }
 
   if (bars.length > 0 || m.resetInfo) {
+    const resetText = windowConfig
+      ? formatSnapshotResetText(m.resetInfo, windowConfig.kinds, rec.updatedAt, nowMs)
+      : sanitizeShortText(m.resetInfo);
     groups.push({
       title: BENEFIT_CATALOG[id].title,
       bars,
-      resetText: sanitizeShortText(m.resetInfo),
+      resetText,
     });
   }
 
@@ -220,6 +273,7 @@ function buildPlatformGroups(
  * 严格按字段白名单生成桌面共享快照（绝不包含 note、账号名/邮箱、URL、页面正文或 debugInfo）。
  */
 export function buildDesktopSnapshot(state: HubStorageState): DesktopSnapshotV1 {
+  const nowMs = Date.now();
   const activePlanId = getActivePlanId(state);
   const activePlan = PLAN_DEFINITIONS[activePlanId];
   const planSource: 'manual' | 'detected' | 'pending' =
@@ -256,14 +310,14 @@ export function buildDesktopSnapshot(state: HubStorageState): DesktopSnapshotV1 
       lastAttemptAt: rec.lastAttemptAt ?? rec.updatedAt ?? null,
       summaryText:
         sanitizeShortText(rec.metrics.primaryText) ?? planMeta.defaultSummary,
-      groups: buildPlatformGroups(id, rec),
+      groups: buildPlatformGroups(id, rec, nowMs),
     };
   }
 
   return {
     schemaVersion: DESKTOP_SNAPSHOT_SCHEMA_VERSION,
     publisherId: state.desktopBridge.publisherId,
-    exportedAt: Date.now(),
+    exportedAt: nowMs,
     plan: {
       id: activePlanId,
       name: planSource === 'pending' ? '待同步识别套餐' : activePlan.name,

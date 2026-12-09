@@ -115,7 +115,43 @@ enum BindingScenarios {
         precondition(ChromeBridgeBinding.hasInstalledHost(in: support))
         try ping(host)
 
-        print("通过：\(scenario)，含复用、卸载、换绑、过期确认、解绑禁重绑、修复与商店版自动绑定。")
+        // 解绑失败与重试保护：
+        // 1) opt-out 写入失败时，必须保留原清单且允许恢复权限后重试解绑。
+        let binDir = support.appendingPathComponent("GoogleAIHub/bin")
+        let hostsDir = manifest.deletingLastPathComponent()
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: binDir.path)
+        do {
+            try ChromeBridgeBinding.remove(ChromeBridgeBinding.officialStoreExtensionID, appSupport: support)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binDir.path)
+            fatalError("opt-out 写入失败时 remove 必须报错。")
+        } catch {
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binDir.path)
+        }
+        precondition(fm.fileExists(atPath: manifest.path))
+        precondition(!fm.fileExists(atPath: optOut.path))
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == ChromeBridgeBinding.officialStoreExtensionID)
+
+        // 2) 清单删除失败时，opt-out 必须已持久化，且恢复权限后可安全重试完成解绑。
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: hostsDir.path)
+        do {
+            try ChromeBridgeBinding.remove(ChromeBridgeBinding.officialStoreExtensionID, appSupport: support)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hostsDir.path)
+            fatalError("清单删除失败时 remove 必须报错。")
+        } catch {
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hostsDir.path)
+        }
+        precondition(fm.fileExists(atPath: optOut.path))
+        precondition(fm.fileExists(atPath: manifest.path))
+
+        // 重试解绑：删除清单并保持 opt-out，下次启动不会自动重绑。
+        try ChromeBridgeBinding.remove(ChromeBridgeBinding.officialStoreExtensionID, appSupport: support)
+        precondition(!fm.fileExists(atPath: manifest.path))
+        precondition(fm.fileExists(atPath: optOut.path))
+        let skippedAfterRetry = try ChromeBridgeBinding.ensureOfficialStoreBinding(appSupport: support, bundledHost: firstCopy)
+        precondition(skippedAfterRetry == false)
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == nil)
+
+        print("通过：\(scenario)，含复用、卸载、换绑、过期确认、解绑失败重试保护、修复与商店版自动绑定。")
     }
 
     private static func inode(of host: URL) throws -> NSNumber? {

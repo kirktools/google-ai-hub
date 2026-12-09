@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: '检出脚本所使用的 git ref（默认当前触发 ref）'
+        description: '仅用于无凭据构建 ZIP 的 git ref（留空则使用当前触发 ref；发布脚本始终来自获准触发的提交）'
         required: false
         type: string
       download_url:
@@ -53,13 +53,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 无商店凭据的构建任务：仅在未复用 GitHub Release ZIP 时按 inputs.ref 构建扩展包
+  build:
+    if: ${{ inputs.download_url == '' }}
+    runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.pkg.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies (manual dispatch build)
+        run: pnpm install --frozen-lockfile
+      - name: Build and package extension (manual dispatch build)
+        id: pkg
+        run: |
+          set -euo pipefail
+          pnpm package
+          SHA256="$(sha256sum release/google-ai-hub-chrome.zip | awk '{print $1}')"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.3.1
+        with:
+          name: cws-extension-zip
+          path: release/google-ai-hub-chrome.zip
+          retention-days: 1
+          if-no-files-found: error
+
+  # 持有 chrome-web-store 凭据的发布任务：固定检出获准触发的 github.ref，不执行 inputs.ref 中的脚本
   publish:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: chrome-web-store
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -81,14 +115,12 @@ jobs:
           fi
           echo "已复用 GitHub Release 产物（sha256=$ACTUAL_SHA256）"
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Download built extension ZIP from unprivileged build job
         if: ${{ inputs.download_url == '' }}
-      - name: Install dependencies (manual dispatch build)
-        if: ${{ inputs.download_url == '' }}
-        run: pnpm install --frozen-lockfile
-      - name: Build and package extension (manual dispatch build)
-        if: ${{ inputs.download_url == '' }}
-        run: pnpm package
+        uses: actions/download-artifact@fa0a91b85d4f404e4b4e0ae1bac5b59199c09346 # v4.1.8
+        with:
+          name: cws-extension-zip
+          path: release
 
       - name: Upload and publish to Chrome Web Store (API v2)
         env:
@@ -99,7 +131,7 @@ jobs:
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
           CWS_PUBLISH_MODE: ${{ inputs.publish_mode || 'publish' }}
           CWS_EXPECTED_VERSION: ${{ inputs.expected_version }}
-          CWS_EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+          CWS_EXPECTED_SHA256: ${{ inputs.expected_sha256 || needs.build.outputs.sha256 }}
           ALLOW_MISSING: ${{ inputs.allow_missing_secrets }}
           TARGET_REF: ${{ inputs.ref || github.ref_name }}
         run: |

@@ -24,29 +24,24 @@ enum ChromeBridgeSetup {
         installEditMenu(on: app)
         app.activate(ignoringOtherApps: true)
 
+        let needsRepair = previousID != nil && !ChromeBridgeBinding.hasInstalledHost(in: support)
+
         if let previousID {
-            let edition = ChromeBridgeBinding.isOfficialStoreID(previousID) ? "Chrome 应用商店正式版" : "自定义 / 本地解压版"
-            let actions = NSAlert()
-            actions.messageText = "管理 Google AI Hub 的 Chrome 绑定"
-            actions.informativeText = "当前绑定：\(edition)\n扩展 ID：\(previousID)\n这份绑定由 AGY 和菜单栏 App 共用。"
-            addCancel(to: actions)
-            actions.addButton(withTitle: "更换或修复")
-            actions.addButton(withTitle: "移除绑定")
-            switch actions.runModal() {
-            case .alertSecondButtonReturn:
-                break
-            case .alertThirdButtonReturn:
-                let removal = NSAlert()
-                removal.alertStyle = .warning
-                removal.messageText = "移除两端共用的 Chrome 绑定？"
-                removal.informativeText = "扩展 ID：\(previousID)\nChrome 将停止发布快照。AGY 和菜单栏 App 仍可查看上次保存的用量。"
-                addCancel(to: removal)
-                removal.addButton(withTitle: "确认移除")
-                if removal.runModal() == .alertSecondButtonReturn {
-                    try ChromeBridgeBinding.remove(previousID, appSupport: support)
-                }
+            switch promptExistingBindingAction(previousID: previousID, needsRepair: needsRepair) {
+            case .repair:
+                try ChromeBridgeBinding.register(
+                    previousID,
+                    replacing: previousID,
+                    appSupport: support,
+                    bundledHost: bundledHost
+                )
                 return
-            default:
+            case .change:
+                break
+            case .remove:
+                try confirmAndRemoveBinding(previousID: previousID, appSupport: support)
+                return
+            case .cancel:
                 return
             }
         }
@@ -149,6 +144,48 @@ enum ChromeBridgeSetup {
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
         app.mainMenu = mainMenu
+    }
+
+    private enum ExistingBindingAction {
+        case repair
+        case change
+        case remove
+        case cancel
+    }
+
+    private static func promptExistingBindingAction(
+        previousID: String, needsRepair: Bool
+    ) -> ExistingBindingAction {
+        let edition = ChromeBridgeBinding.isOfficialStoreID(previousID) ? "Chrome 应用商店正式版" : "自定义 / 本地解压版"
+        let actions = NSAlert()
+        let choices: [(title: String, action: ExistingBindingAction)]
+        if needsRepair {
+            actions.messageText = "修复 Google AI Hub 的 Chrome 绑定"
+            actions.informativeText = "当前绑定：\(edition)\n扩展 ID：\(previousID)\n本地桥接程序缺失，可直接沿用当前 ID 修复，或更换为其他扩展。"
+            choices = [("修复当前绑定", .repair), ("更换扩展", .change), ("移除绑定", .remove)]
+        } else {
+            actions.messageText = "管理 Google AI Hub 的 Chrome 绑定"
+            actions.informativeText = "当前绑定：\(edition)\n扩展 ID：\(previousID)\n这份绑定由 AGY 和菜单栏 App 共用。"
+            choices = [("更换或修复", .change), ("移除绑定", .remove)]
+        }
+        addCancel(to: actions)
+        for choice in choices {
+            actions.addButton(withTitle: choice.title)
+        }
+        let offset = actions.runModal().rawValue - NSApplication.ModalResponse.alertSecondButtonReturn.rawValue
+        return choices.indices.contains(offset) ? choices[offset].action : .cancel
+    }
+
+    private static func confirmAndRemoveBinding(previousID: String, appSupport: URL) throws {
+        let removal = NSAlert()
+        removal.alertStyle = .warning
+        removal.messageText = "移除两端共用的 Chrome 绑定？"
+        removal.informativeText = "扩展 ID：\(previousID)\nChrome 将停止发布快照。AGY 和菜单栏 App 仍可查看上次保存的用量。"
+        addCancel(to: removal)
+        removal.addButton(withTitle: "确认移除")
+        if removal.runModal() == .alertSecondButtonReturn {
+            try ChromeBridgeBinding.remove(previousID, appSupport: appSupport)
+        }
     }
 
     private static func addCancel(to alert: NSAlert) {

@@ -196,13 +196,13 @@ No — all quota snapshots and preferences are read locally and stored exclusive
 ```bash
 # 本地构建并预演（校验 ZIP SHA-256、manifest.json 版本与配置，不调用远程 API）
 pnpm package
-pnpm publish:cws -- --dry-run
+pnpm publish:cws --dry-run
 
 # 仅上传草稿（需设置 CHROME_PUBLISHER_ID / CHROME_CLIENT_ID / CHROME_CLIENT_SECRET / CHROME_REFRESH_TOKEN）
-pnpm publish:cws -- --mode draft
+pnpm publish:cws --mode draft
 
 # 提交审核但审核通过后暂存（STAGED_PUBLISH）
-pnpm publish:cws -- --mode staged
+pnpm publish:cws --mode staged
 ```
 
 ---

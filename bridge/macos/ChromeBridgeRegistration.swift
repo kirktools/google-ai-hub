@@ -171,7 +171,8 @@ enum ChromeBridgeBinding {
             guard registeredID(in: chrome, hostURL: host) == expectedID else {
                 throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "绑定已变化，请核对当前扩展 ID 后重试。"])
             }
-            try fm.removeItem(at: registrationURL(in: chrome))
+            // 先在同一把锁内持久化退出自动绑定标记，再删除清单：
+            // 若标记写入失败，原清单保持不变，可安全重试；若清单删除失败，标记已落盘，下次启动不会误重绑。
             let optOut = bin.appendingPathComponent(optOutFilename)
             let staged = bin.appendingPathComponent(".optout-\(UUID().uuidString)")
             defer { try? fm.removeItem(at: staged) }
@@ -180,6 +181,7 @@ enum ChromeBridgeBinding {
             guard Darwin.rename(staged.path, optOut.path) == 0 else {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
             }
+            try fm.removeItem(at: registrationURL(in: chrome))
         }
     }
 

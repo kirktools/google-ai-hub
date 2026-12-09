@@ -194,5 +194,11 @@ describe('pace 用量节奏计算与过期快照处理', () => {
     // 每周限额未跨重置点：保持按采样时刻计算的真实节奏 -13.3%
     assert.equal(barWeekly.expectedRemainingPercent, 67.3);
     assert.equal(barWeekly.paceDeltaPercent, -13.3);
+
+    // 桌面快照的 resetText 也应同步把已过期窗口替换为待刷新文案
+    assert.equal(
+      snapshot.platforms.antigravity.groups[0]?.resetText,
+      '5h 窗口已重置（待刷新） · 每周重置：4 天 17 小时后'
+    );
   });
 });
