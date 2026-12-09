@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+import {
+  applyParsedSiteResult,
+  createInitialState,
+  isSyncProgressStale,
+  loadState,
+  saveState,
+  STORAGE_KEY,
+  SYNC_STALE_TIMEOUT_MS,
+  updateDesktopBridgeState,
+  updateSettings,
+  updateSyncProgress,
+  withStateLock,
+} from '../src/shared/storage';
+import type { ParsedSiteResult } from '../src/shared/types';
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function installMockChromeStorage(options: { getDelayMs?: number; setDelayMs?: number } = {}) {
+  const store: Record<string, unknown> = {};
+  let activeGets = 0;
+  let maxConcurrentGets = 0;
+
+  (globalThis as Record<string, unknown>).chrome = {
+    storage: {
+      local: {
+        async get(key: string) {
+          activeGets += 1;
+          maxConcurrentGets = Math.max(maxConcurrentGets, activeGets);
+          const wait = options.getDelayMs ?? 0;
+          if (wait > 0) await delay(wait);
+          activeGets -= 1;
+          const value = store[key];
+          return {
+            [key]: value === undefined ? undefined : structuredClone(value),
+          };
+        },
+        async set(items: Record<string, unknown>) {
+          const wait = options.setDelayMs ?? 0;
+          if (wait > 0) await delay(wait);
+          for (const [k, v] of Object.entries(items)) {
+            store[k] = structuredClone(v);
+          }
+        },
+      },
+    },
+  };
+
+  return {
+    store,
+    getMaxConcurrentGets: () => maxConcurrentGets,
+  };
+}
+
+describe('storage 状态写入串行化与死锁判定', () => {
+  let storageMock: ReturnType<typeof installMockChromeStorage>;
+
+  beforeEach(() => {
+    storageMock = installMockChromeStorage({ getDelayMs: 15, setDelayMs: 15 });
+  });
+
+  it('并发触发 updateSyncProgress(running: false) 与 applyParsedSiteResult(notebooklm) 不会倒覆盖 syncProgress', async () => {
+    const initial = createInitialState();
+    const prevSyncedAt = Date.now() - 3600_000;
+    initial.syncProgress = {
+      running: true,
+      mode: 'all',
+      currentStep: 7,
+      totalSteps: 7,
+      currentTargetId: 'notebooklm',
+      currentLabel: '正在同步 7/7：NotebookLM',
+      startedAt: Date.now() - 20_000,
+      updatedAt: Date.now() - 1_000,
+      lastSyncedAt: prevSyncedAt,
+      lastCooldownUntil: null,
+    };
+    await saveState(initial);
+
+    const finishedAt = Date.now();
+    const passiveNotebookLm: ParsedSiteResult = {
+      benefitId: 'notebooklm',
+      status: 'synced',
+      metrics: {
+        primaryText: 'Gemini Notebook Pro · 当前已用 12% / 本周 4%',
+        percent: 12,
+        secondaryPercent: 4,
+      },
+    };
+
+    // 同时发起「被动上报写回」与「主同步结束写回」，无锁时会互相读取旧快照导致 running 倒覆盖为 true
+    await Promise.all([
+      applyParsedSiteResult(passiveNotebookLm),
+      updateSyncProgress({
+        running: false,
+        mode: null,
+        currentStep: 7,
+        totalSteps: 7,
+        currentTargetId: null,
+        currentLabel: '同步完成',
+        startedAt: null,
+        updatedAt: finishedAt,
+        lastSyncedAt: finishedAt,
+      }),
+    ]);
+
+    const finalState = await loadState();
+    assert.equal(finalState.syncProgress.running, false);
+    assert.equal(finalState.syncProgress.currentLabel, '同步完成');
+    assert.equal(finalState.syncProgress.lastSyncedAt, finishedAt);
+    assert.equal(finalState.syncProgress.startedAt, null);
+    assert.equal(finalState.benefits.notebooklm.status, 'synced');
+    assert.equal(finalState.benefits.notebooklm.metrics.percent, 12);
+
+    // 反向顺序同样不会互相覆盖
+    await updateSyncProgress({
+      running: true,
+      mode: 'all',
+      currentStep: 7,
+      totalSteps: 7,
+      currentTargetId: 'notebooklm',
+      currentLabel: '正在同步 7/7：NotebookLM',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    const finishedAt2 = finishedAt + 5_000;
+
+    await Promise.all([
+      updateSyncProgress({
+        running: false,
+        mode: null,
+        currentStep: 7,
+        totalSteps: 7,
+        currentTargetId: null,
+        currentLabel: '同步完成',
+        startedAt: null,
+        updatedAt: finishedAt2,
+        lastSyncedAt: finishedAt2,
+      }),
+      applyParsedSiteResult({
+        benefitId: 'notebooklm',
+        status: 'synced',
+        metrics: { primaryText: 'Gemini Notebook Pro · 当前已用 20%', percent: 20 },
+      }),
+    ]);
+
+    const finalState2 = await loadState();
+    assert.equal(finalState2.syncProgress.running, false);
+    assert.equal(finalState2.syncProgress.lastSyncedAt, finishedAt2);
+    assert.equal(finalState2.benefits.notebooklm.metrics.percent, 20);
+    assert.equal(storageMock.getMaxConcurrentGets(), 1, '串行锁应保证同一时间最多只有一次读-改-写');
+  });
+
+  it('并发混合调用 settings / syncProgress / desktopBridge / benefit 更新均完整保留', async () => {
+    await saveState(createInitialState());
+
+    await Promise.all([
+      updateSettings({
+        theme: 'dark',
+        autoSyncIntervalMinutes: 120,
+        desktopShareEnabled: true,
+      }),
+      updateSyncProgress({ running: false, currentLabel: '同步完成', lastSyncedAt: 123456789 }),
+      updateDesktopBridgeState({ status: 'connected', lastPushedAt: 987654321 }),
+      applyParsedSiteResult({
+        benefitId: 'gemini',
+        status: 'synced',
+        metrics: { primaryText: 'Gemini Pro 权益已激活 · 当前已用 25%', percent: 25 },
+      }),
+    ]);
+
+    const state = await loadState();
+    assert.equal(state.settings.theme, 'dark');
+    assert.equal(state.settings.autoSyncIntervalMinutes, 120);
+    assert.equal(state.settings.desktopShareEnabled, true);
+    assert.equal(state.syncProgress.lastSyncedAt, 123456789);
+    assert.equal(state.desktopBridge.status, 'connected');
+    assert.equal(state.desktopBridge.lastPushedAt, 987654321);
+    assert.equal(state.benefits.gemini.metrics.percent, 25);
+    assert.equal(storageMock.getMaxConcurrentGets(), 1);
+  });
+
+  it('串行锁内单个任务抛错后不会阻塞后续写入', async () => {
+    await saveState(createInitialState());
+
+    await assert.rejects(
+      withStateLock(async () => {
+        throw new Error('simulated storage write failure');
+      }),
+      /simulated storage write failure/
+    );
+
+    const updated = await updateSettings({ theme: 'light' });
+    assert.equal(updated.settings.theme, 'light');
+    assert.equal((await loadState()).settings.theme, 'light');
+  });
+
+  it('isSyncProgressStale 正确识别离线脏锁、缺少时间戳及超时卡死状态', () => {
+    const now = 1_800_000_000_000;
+    const base = createInitialState().syncProgress;
+
+    assert.equal(isSyncProgressStale({ ...base, running: false }, { nowMs: now }), false);
+
+    // 内存中明确未在同步 -> 即使刚更新过也立即判定为脏状态
+    assert.equal(
+      isSyncProgressStale(
+        { ...base, running: true, startedAt: now - 5_000, updatedAt: now - 1_000 },
+        { inMemoryRunning: false, nowMs: now }
+      ),
+      true
+    );
+
+    // 内存中活跃且在 5 分钟内 -> 正常同步中
+    assert.equal(
+      isSyncProgressStale(
+        { ...base, running: true, startedAt: now - 30_000, updatedAt: now - 10_000 },
+        { inMemoryRunning: true, nowMs: now }
+      ),
+      false
+    );
+
+    // 缺少时间戳（旧版本遗留脏数据）-> 判定为已卡死
+    assert.equal(
+      isSyncProgressStale(
+        { ...base, running: true, startedAt: null, updatedAt: null },
+        { inMemoryRunning: true, nowMs: now }
+      ),
+      true
+    );
+
+    // 超过 5 分钟无进展 -> 判定为超时卡死
+    assert.equal(
+      isSyncProgressStale(
+        {
+          ...base,
+          running: true,
+          startedAt: now - SYNC_STALE_TIMEOUT_MS - 10_000,
+          updatedAt: now - SYNC_STALE_TIMEOUT_MS,
+        },
+        { inMemoryRunning: true, nowMs: now }
+      ),
+      true
+    );
+
+    // 持久化快照读取后保持 STORAGE_KEY 可兼容旧字段
+    assert.equal(STORAGE_KEY, 'google_ai_hub_state_v1');
+  });
+});

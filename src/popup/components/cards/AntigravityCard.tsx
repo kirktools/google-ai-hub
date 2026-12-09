@@ -1,6 +1,10 @@
 import { Terminal } from 'lucide-react';
 import { localizeMetricText, useLocale, type Locale } from '../../../shared/i18n';
-import { computeUsagePace } from '../../../shared/pace';
+import {
+  computeUsagePace,
+  formatResetInfoWithExpiry,
+  inspectResetWindow,
+} from '../../../shared/pace';
 import { CardShell } from './CardShell';
 import { UsageBar } from './UsageBar';
 import type { PlatformCardProps } from './types';
@@ -69,6 +73,34 @@ export function AntigravityCard(props: PlatformCardProps) {
     typeof record.metrics.percent === 'number' ||
     typeof record.metrics.secondaryPercent === 'number';
   const hasGroupedBars = hasGeminiBars || extraBars.length > 0;
+  const nowMs = Date.now();
+  const gemini5hWindow = inspectResetWindow(record.metrics.resetInfo, '5h', record.updatedAt, nowMs);
+  const geminiWeeklyWindow = inspectResetWindow(
+    record.metrics.resetInfo,
+    'weekly',
+    record.updatedAt,
+    nowMs
+  );
+  const geminiResetDisplay = record.metrics.resetInfo
+    ? formatResetInfoWithExpiry(
+        record.metrics.resetInfo,
+        ['5h', 'weekly'],
+        record.updatedAt,
+        (seg) => formatAntigravityReset(seg, locale),
+        nowMs,
+        locale
+      )
+    : null;
+  const claudeResetDisplay = record.metrics.secondaryResetInfo
+    ? formatResetInfoWithExpiry(
+        record.metrics.secondaryResetInfo,
+        ['5h', 'weekly'],
+        record.updatedAt,
+        (seg) => formatAntigravityReset(seg, locale),
+        nowMs,
+        locale
+      )
+    : null;
 
   return (
     <CardShell
@@ -104,8 +136,10 @@ export function AntigravityCard(props: PlatformCardProps) {
                 record.metrics.percent,
                 record.metrics.resetInfo,
                 '5h',
-                record.updatedAt
+                record.updatedAt,
+                nowMs
               )}
+              paceExpired={Boolean(gemini5hWindow?.expired)}
             />
           )}
           {typeof record.metrics.secondaryPercent === 'number' && (
@@ -116,13 +150,21 @@ export function AntigravityCard(props: PlatformCardProps) {
                 record.metrics.secondaryPercent,
                 record.metrics.resetInfo,
                 'weekly',
-                record.updatedAt
+                record.updatedAt,
+                nowMs
               )}
+              paceExpired={Boolean(geminiWeeklyWindow?.expired)}
             />
           )}
-          {record.metrics.resetInfo && (
-            <p className="pt-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-              {formatAntigravityReset(record.metrics.resetInfo, locale)}
+          {geminiResetDisplay && (
+            <p
+              className={`pt-0.5 text-[11px] font-medium ${
+                geminiResetDisplay.hasExpired
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-indigo-600 dark:text-indigo-400'
+              }`}
+            >
+              {geminiResetDisplay.text}
             </p>
           )}
         </div>
@@ -144,6 +186,12 @@ export function AntigravityCard(props: PlatformCardProps) {
                 ? 'Weekly Limit Used'
                 : '5h Window Used'
               : clean;
+            const barWindow = inspectResetWindow(
+              record.metrics.secondaryResetInfo,
+              kind,
+              record.updatedAt,
+              nowMs
+            );
             return (
               <UsageBar
                 key={bar.label}
@@ -153,14 +201,22 @@ export function AntigravityCard(props: PlatformCardProps) {
                   bar.percent,
                   record.metrics.secondaryResetInfo,
                   kind,
-                  record.updatedAt
+                  record.updatedAt,
+                  nowMs
                 )}
+                paceExpired={Boolean(barWindow?.expired)}
               />
             );
           })}
-          {record.metrics.secondaryResetInfo && (
-            <p className="pt-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-              {formatAntigravityReset(record.metrics.secondaryResetInfo, locale)}
+          {claudeResetDisplay && (
+            <p
+              className={`pt-0.5 text-[11px] font-medium ${
+                claudeResetDisplay.hasExpired
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-indigo-600 dark:text-indigo-400'
+              }`}
+            >
+              {claudeResetDisplay.text}
             </p>
           )}
         </div>

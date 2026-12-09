@@ -13,6 +13,73 @@ import type {
 export const STORAGE_KEY = 'google_ai_hub_state_v1';
 const SCHEMA_VERSION = 1;
 
+/** 单轮同步超过该时长无进展即视为异常中断或脏状态，触发死锁自愈 */
+export const SYNC_STALE_TIMEOUT_MS = 5 * 60 * 1000;
+
+let stateWriteQueue: Promise<void> = Promise.resolve();
+
+async function runWithCrossContextLock<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (locks && typeof locks.request === 'function') {
+    try {
+      return await locks.request(STORAGE_KEY, () => task());
+    } catch (err) {
+      if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'SecurityError') {
+        return task();
+      }
+      throw err;
+    }
+  }
+  return task();
+}
+
+/**
+ * 串行化对 google_ai_hub_state_v1 的所有写操作，消除并发 read-modify-write 竞态导致的整树倒覆盖。
+ */
+export function withStateLock<T>(task: () => Promise<T>): Promise<T> {
+  const run = stateWriteQueue.then(
+    () => runWithCrossContextLock(task),
+    () => runWithCrossContextLock(task)
+  );
+  stateWriteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+/** 在串行互斥锁内执行一次原子的「读取 -> 修改 -> 写回」 */
+export async function mutateState<T>(
+  updater: (state: HubStorageState) => T | Promise<T>
+): Promise<{ state: HubStorageState; result: T }> {
+  return withStateLock(async () => {
+    const state = await loadState();
+    const result = await updater(state);
+    await saveState(state);
+    return { state, result };
+  });
+}
+
+/**
+ * 判断持久化中的 syncProgress.running 是否为已卡死的脏状态：
+ * - 若明确传入 inMemoryRunning === false，说明当前后台 Service Worker 并未在执行同步循环；
+ * - 或 running=true 但缺少有效时间戳 / 距最近一次进展已超过 timeoutMs（默认 5 分钟）。
+ */
+export function isSyncProgressStale(
+  syncProgress: SyncProgressState,
+  options: { inMemoryRunning?: boolean; nowMs?: number; timeoutMs?: number } = {}
+): boolean {
+  if (!syncProgress.running) return false;
+  if (options.inMemoryRunning === false) return true;
+  const nowMs = options.nowMs ?? Date.now();
+  const timeoutMs = options.timeoutMs ?? SYNC_STALE_TIMEOUT_MS;
+  const lastActiveAt = syncProgress.updatedAt ?? syncProgress.startedAt;
+  if (typeof lastActiveAt !== 'number' || !Number.isFinite(lastActiveAt) || lastActiveAt <= 0) {
+    return true;
+  }
+  return nowMs - lastActiveAt >= timeoutMs;
+}
+
 function generatePublisherId(): string {
   try {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -69,6 +136,8 @@ export function createInitialState(): HubStorageState {
       totalSteps: 0,
       currentTargetId: null,
       currentLabel: '',
+      startedAt: null,
+      updatedAt: null,
       lastSyncedAt: null,
       lastCooldownUntil: null,
     },
@@ -160,6 +229,20 @@ export function normalizeState(raw: unknown): HubStorageState {
     lastError: typeof rawBridge?.lastError === 'string' ? rawBridge.lastError : undefined,
   };
 
+  const rawSync = data.syncProgress;
+  const mergedSyncProgress: SyncProgressState = {
+    ...base.syncProgress,
+    ...(rawSync ?? {}),
+    startedAt:
+      typeof rawSync?.startedAt === 'number' && Number.isFinite(rawSync.startedAt)
+        ? rawSync.startedAt
+        : null,
+    updatedAt:
+      typeof rawSync?.updatedAt === 'number' && Number.isFinite(rawSync.updatedAt)
+        ? rawSync.updatedAt
+        : null,
+  };
+
   return {
     version: SCHEMA_VERSION,
     settings: mergedSettings,
@@ -167,10 +250,7 @@ export function normalizeState(raw: unknown): HubStorageState {
       ...base.planDetection,
       ...(data.planDetection ?? {}),
     },
-    syncProgress: {
-      ...base.syncProgress,
-      ...(data.syncProgress ?? {}),
-    },
+    syncProgress: mergedSyncProgress,
     desktopBridge: mergedDesktopBridge,
     benefits: mergedBenefits,
   };
@@ -186,97 +266,99 @@ export async function saveState(state: HubStorageState): Promise<void> {
 }
 
 export async function updateSettings(patch: Partial<UserSettings>): Promise<HubStorageState> {
-  const state = await loadState();
-  state.settings = { ...state.settings, ...patch };
-  await saveState(state);
+  const { state } = await mutateState((current) => {
+    current.settings = { ...current.settings, ...patch };
+  });
   return state;
 }
 
 export async function updateSyncProgress(
   patch: Partial<SyncProgressState>
 ): Promise<HubStorageState> {
-  const state = await loadState();
-  state.syncProgress = { ...state.syncProgress, ...patch };
-  await saveState(state);
+  const { state } = await mutateState((current) => {
+    current.syncProgress = { ...current.syncProgress, ...patch };
+  });
   return state;
 }
 
 export async function updateDesktopBridgeState(
   patch: Partial<DesktopBridgeState>
 ): Promise<HubStorageState> {
-  const state = await loadState();
-  state.desktopBridge = {
-    ...state.desktopBridge,
-    ...patch,
-  };
-  await saveState(state);
+  const { state } = await mutateState((current) => {
+    current.desktopBridge = {
+      ...current.desktopBridge,
+      ...patch,
+    };
+  });
   return state;
 }
 
 export async function applyParsedSiteResult(
   parsed: ParsedSiteResult
 ): Promise<{ state: HubStorageState; accountChanged: boolean }> {
-  const state = await loadState();
-  const now = Date.now();
-  const prev = state.benefits[parsed.benefitId] ?? createEmptyBenefit(parsed.benefitId);
-  const prevAccountLabel = state.planDetection.detectedAccountLabel;
+  const { state, result: accountChanged } = await mutateState((current) => {
+    const now = Date.now();
+    const prev = current.benefits[parsed.benefitId] ?? createEmptyBenefit(parsed.benefitId);
+    const prevAccountLabel = current.planDetection.detectedAccountLabel;
 
-  // 如果本次只是低置信度 fallback，保留用户手动校准值，也保留上一次已成功同步的有效数值（防止偶发超时把好数据冲掉）
-  const keepManual = parsed.status === 'fallback' && Boolean(prev.manualOverride);
-  const keepPreviousMetrics =
-    parsed.status === 'fallback' &&
-    !keepManual &&
-    prev.source === 'auto' &&
-    (prev.status === 'synced' || prev.status === 'fallback') &&
-    Boolean(prev.metrics.primaryText);
+    // 如果本次只是低置信度 fallback，保留用户手动校准值，也保留上一次已成功同步的有效数值（防止偶发超时把好数据冲掉）
+    const keepManual = parsed.status === 'fallback' && Boolean(prev.manualOverride);
+    const keepPreviousMetrics =
+      parsed.status === 'fallback' &&
+      !keepManual &&
+      prev.source === 'auto' &&
+      (prev.status === 'synced' || prev.status === 'fallback') &&
+      Boolean(prev.metrics.primaryText);
 
-  state.benefits[parsed.benefitId] = {
-    ...prev,
-    id: parsed.benefitId,
-    status: parsed.status,
-    source: keepManual
-      ? 'manual'
-      : parsed.status === 'synced' || keepPreviousMetrics
-        ? 'auto'
-        : 'default',
-    updatedAt:
-      keepManual || keepPreviousMetrics ? prev.updatedAt : parsed.status === 'fallback' ? null : now,
-    lastAttemptAt: now,
-    metrics: keepManual || keepPreviousMetrics ? prev.metrics : parsed.metrics,
-    message: parsed.message,
-    debugInfo: parsed.debugInfo,
-  };
+    current.benefits[parsed.benefitId] = {
+      ...prev,
+      id: parsed.benefitId,
+      status: parsed.status,
+      source: keepManual
+        ? 'manual'
+        : parsed.status === 'synced' || keepPreviousMetrics
+          ? 'auto'
+          : 'default',
+      updatedAt:
+        keepManual || keepPreviousMetrics ? prev.updatedAt : parsed.status === 'fallback' ? null : now,
+      lastAttemptAt: now,
+      metrics: keepManual || keepPreviousMetrics ? prev.metrics : parsed.metrics,
+      message: parsed.message,
+      debugInfo: parsed.debugInfo,
+    };
 
-  // 更新识别到的当前账号展示名（仅本地展示）；若发生账号切换，标记以便清理旧桌面快照
-  const accountChanged = Boolean(
-    prevAccountLabel && parsed.accountLabel && prevAccountLabel !== parsed.accountLabel
-  );
-  if (parsed.accountLabel) {
-    state.planDetection.detectedAccountLabel = parsed.accountLabel;
-  }
-
-  // 更新套餐自动识别状态：google_one 具有最高权威；其他站点（如 gemini）在尚未识别到时可作为辅助信号
-  if (parsed.planHint) {
-    const isAuthoritative = parsed.benefitId === 'google_one';
-    const shouldUpdatePlan =
-      isAuthoritative ||
-      state.planDetection.detectedPlanId === null ||
-      state.planDetection.detectedPlanId === 'free';
-
-    if (shouldUpdatePlan) {
-      state.planDetection = {
-        ...state.planDetection,
-        detectedPlanId: parsed.planHint.planId,
-        detectedPlanRawName: parsed.planHint.rawName,
-        detectedResetDay: parsed.planHint.resetDay ?? state.planDetection.detectedResetDay,
-        detectedResetDateText:
-          parsed.planHint.resetDateText ?? state.planDetection.detectedResetDateText,
-        detectedAt: now,
-      };
+    // 更新识别到的当前账号展示名（仅本地展示）；若发生账号切换，标记以便清理旧桌面快照
+    const changed = Boolean(
+      prevAccountLabel && parsed.accountLabel && prevAccountLabel !== parsed.accountLabel
+    );
+    if (parsed.accountLabel) {
+      current.planDetection.detectedAccountLabel = parsed.accountLabel;
     }
-  }
 
-  await saveState(state);
+    // 更新套餐自动识别状态：google_one 具有最高权威；其他站点（如 gemini）在尚未识别到时可作为辅助信号
+    if (parsed.planHint) {
+      const isAuthoritative = parsed.benefitId === 'google_one';
+      const shouldUpdatePlan =
+        isAuthoritative ||
+        current.planDetection.detectedPlanId === null ||
+        current.planDetection.detectedPlanId === 'free';
+
+      if (shouldUpdatePlan) {
+        current.planDetection = {
+          ...current.planDetection,
+          detectedPlanId: parsed.planHint.planId,
+          detectedPlanRawName: parsed.planHint.rawName,
+          detectedResetDay: parsed.planHint.resetDay ?? current.planDetection.detectedResetDay,
+          detectedResetDateText:
+            parsed.planHint.resetDateText ?? current.planDetection.detectedResetDateText,
+          detectedAt: now,
+        };
+      }
+    }
+
+    return changed;
+  });
+
   return { state, accountChanged };
 }
 
@@ -284,35 +366,36 @@ export async function saveManualCalibration(
   benefitId: BenefitId,
   metrics: BenefitMetrics | null
 ): Promise<HubStorageState> {
-  const state = await loadState();
-  const prev = state.benefits[benefitId] ?? createEmptyBenefit(benefitId);
+  const { state } = await mutateState((current) => {
+    const prev = current.benefits[benefitId] ?? createEmptyBenefit(benefitId);
 
-  if (metrics === null) {
-    // 清除手动校准，恢复为默认或自动同步值
-    state.benefits[benefitId] = {
-      ...prev,
-      manualOverride: null,
-      source: prev.status === 'synced' ? 'auto' : 'default',
-    };
-  } else {
-    state.benefits[benefitId] = {
-      ...prev,
-      source: 'manual',
-      updatedAt: Date.now(),
-      manualOverride: metrics,
-      metrics,
-      message: undefined,
-    };
-  }
-
-  await saveState(state);
+    if (metrics === null) {
+      // 清除手动校准，恢复为默认或自动同步值
+      current.benefits[benefitId] = {
+        ...prev,
+        manualOverride: null,
+        source: prev.status === 'synced' ? 'auto' : 'default',
+      };
+    } else {
+      current.benefits[benefitId] = {
+        ...prev,
+        source: 'manual',
+        updatedAt: Date.now(),
+        manualOverride: metrics,
+        metrics,
+        message: undefined,
+      };
+    }
+  });
   return state;
 }
 
 export async function clearAllCache(): Promise<HubStorageState> {
-  const fresh = createInitialState();
-  await saveState(fresh);
-  return fresh;
+  return withStateLock(async () => {
+    const fresh = createInitialState();
+    await saveState(fresh);
+    return fresh;
+  });
 }
 
 /** 导出纯本地 JSON 备份（仅含通用用量数据与偏好设置，自动脱敏不含账号名/邮箱/凭据） */
@@ -341,6 +424,8 @@ export async function exportBackupJson(): Promise<string> {
         totalSteps: 0,
         currentTargetId: null,
         currentLabel: '',
+        startedAt: null,
+        updatedAt: null,
       },
     },
   };
@@ -356,6 +441,10 @@ export async function importBackupJson(jsonText: string): Promise<HubStorageStat
       : parsed;
   const normalized = normalizeState(candidate);
   normalized.syncProgress.running = false;
-  await saveState(normalized);
-  return normalized;
+  normalized.syncProgress.startedAt = null;
+  normalized.syncProgress.updatedAt = null;
+  return withStateLock(async () => {
+    await saveState(normalized);
+    return normalized;
+  });
 }

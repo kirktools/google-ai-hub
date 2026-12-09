@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { localizeMetricText, useLocale } from '../../shared/i18n';
 import type { PlanDefinition } from '../../shared/plans';
+import { isSyncProgressStale } from '../../shared/storage';
 import type { SyncProgressState, ThemeMode } from '../../shared/types';
 import { formatCooldown, formatRelativeTime } from '../../shared/utils';
 
@@ -63,11 +64,14 @@ export function Header({
     planSource === 'pending'
       ? PLAN_BADGE_STYLES.slate
       : PLAN_BADGE_STYLES[plan.badgeColor] ?? PLAN_BADGE_STYLES.indigo;
-  const cooldownUntil = view === 'dashboard' && !syncProgress.running
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const effectiveNowMs = Math.max(nowMs, Date.now());
+  const isRunning =
+    syncProgress.running && !isSyncProgressStale(syncProgress, { nowMs: effectiveNowMs });
+  const cooldownUntil = view === 'dashboard' && !isRunning
     ? syncProgress.lastCooldownUntil
     : null;
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const cooldownRemainingMs = Math.max(0, (cooldownUntil ?? 0) - Math.max(nowMs, Date.now()));
+  const cooldownRemainingMs = Math.max(0, (cooldownUntil ?? 0) - effectiveNowMs);
   const inCooldown = cooldownRemainingMs > 0;
 
   // 只有显示冷却倒计时时才计时。此状态留在标题区，卡片无需随秒数重渲染。
@@ -82,7 +86,7 @@ export function Header({
     return () => window.clearInterval(timer);
   }, [cooldownUntil]);
   const progressPercent =
-    syncProgress.running && syncProgress.totalSteps > 0
+    isRunning && syncProgress.totalSteps > 0
       ? Math.round((syncProgress.currentStep / syncProgress.totalSteps) * 100)
       : 0;
 
@@ -127,7 +131,7 @@ export function Header({
             </div>
             <p className="text-[11px] text-[#6e6e73] dark:text-[#8e8e93]">
               {isEn ? 'Last sync: ' : '最近刷新尝试：'}
-              {formatRelativeTime(syncProgress.lastSyncedAt, nowMs, locale)}
+              {formatRelativeTime(syncProgress.lastSyncedAt, effectiveNowMs, locale)}
             </p>
           </div>
         </div>
@@ -212,9 +216,9 @@ export function Header({
             <button
               type="button"
               onClick={onSyncAll}
-              disabled={syncProgress.running || inCooldown}
+              disabled={isRunning || inCooldown}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition duration-150 ${
-                syncProgress.running
+                isRunning
                   ? 'cursor-wait bg-[#0071e3]/80 text-white dark:bg-[#2997ff]/80'
                   : inCooldown
                     ? 'cursor-not-allowed bg-black/[0.05] text-[#8e8e93] dark:bg-white/[0.08] dark:text-[#636366]'
@@ -222,9 +226,9 @@ export function Header({
               }`}
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${syncProgress.running ? 'animate-spin will-change-transform' : ''}`}
+                className={`h-3.5 w-3.5 ${isRunning ? 'animate-spin will-change-transform' : ''}`}
               />
-              {syncProgress.running
+              {isRunning
                 ? isEn
                   ? `Syncing ${syncProgress.currentStep}/${syncProgress.totalSteps}`
                   : `同步中 ${syncProgress.currentStep}/${syncProgress.totalSteps}`
@@ -238,7 +242,7 @@ export function Header({
             </button>
           </div>
 
-          {syncProgress.running && (
+          {isRunning && (
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px] text-[#0071e3] dark:text-[#2997ff]">
                 <span className="truncate">

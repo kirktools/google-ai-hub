@@ -1,0 +1,439 @@
+import assert from 'node:assert/strict';
+import { before, beforeEach, describe, it } from 'node:test';
+import { createInitialState, loadState, saveState } from '../src/shared/storage';
+import type {
+  ParsedSiteResult,
+  RuntimeMessage,
+  RuntimeResponse,
+  SyncableBenefitId,
+} from '../src/shared/types';
+
+type MessageListener = (
+  message: RuntimeMessage,
+  sender: { tab?: { id?: number } },
+  sendResponse: (res: RuntimeResponse) => void
+) => boolean | undefined;
+
+type AlarmListener = (alarm: { name: string }) => void;
+
+type TabUpdatedListener = (tabId: number, info: { status?: string }) => void;
+
+interface MockChromeHarness {
+  reset: () => void;
+  sendMessage: (
+    message: RuntimeMessage,
+    sender?: { tab?: { id?: number } }
+  ) => Promise<RuntimeResponse | undefined>;
+  triggerAlarm: (name: string) => void;
+  setExtractHook: (
+    hook:
+      | ((tabId: number, benefitId: SyncableBenefitId) => Promise<ParsedSiteResult>)
+      | null
+  ) => void;
+  setExistingTabIds: (tabs: Array<{ id: number; url: string }>) => void;
+  getCreatedTabIds: () => number[];
+  getRemovedTabIds: () => number[];
+}
+
+function createMockChromeHarness(): MockChromeHarness {
+  const store: Record<string, unknown> = {};
+  const messageListeners: MessageListener[] = [];
+  const alarmListeners: AlarmListener[] = [];
+  const tabUpdatedListeners = new Set<TabUpdatedListener>();
+
+  let nextTabId = 100;
+  let tabsById = new Map<number, { id: number; url: string; status: string }>();
+  let existingTabs: Array<{ id: number; url: string }> = [];
+  let createdTabIds: number[] = [];
+  let removedTabIds: number[] = [];
+  let extractHook:
+    | ((tabId: number, benefitId: SyncableBenefitId) => Promise<ParsedSiteResult>)
+    | null = null;
+
+  const defaultResult = (benefitId: SyncableBenefitId): ParsedSiteResult => ({
+    benefitId,
+    status: 'synced',
+    metrics: {
+      primaryText: `${benefitId} synced`,
+      percent: 25,
+    },
+  });
+
+  (globalThis as Record<string, unknown>).chrome = {
+    storage: {
+      local: {
+        async get(key: string) {
+          const val = store[key];
+          return { [key]: val === undefined ? undefined : structuredClone(val) };
+        },
+        async set(items: Record<string, unknown>) {
+          for (const [k, v] of Object.entries(items)) {
+            store[k] = structuredClone(v);
+          }
+        },
+      },
+      onChanged: {
+        addListener: () => {},
+        removeListener: () => {},
+      },
+    },
+    tabs: {
+      async query() {
+        return existingTabs.map((t) => ({ ...t, status: 'complete' }));
+      },
+      async create({ url }: { url: string }) {
+        const id = ++nextTabId;
+        const tab = { id, url, status: 'complete' };
+        tabsById.set(id, tab);
+        createdTabIds.push(id);
+        return { ...tab };
+      },
+      async update(tabId: number, { url }: { url?: string }) {
+        const current = tabsById.get(tabId) ?? { id: tabId, url: url ?? '', status: 'complete' };
+        const updated = { ...current, url: url ?? current.url, status: 'complete' };
+        tabsById.set(tabId, updated);
+        for (const fn of tabUpdatedListeners) {
+          fn(tabId, { status: 'complete' });
+        }
+        return { ...updated };
+      },
+      async get(tabId: number) {
+        const tab = tabsById.get(tabId);
+        if (!tab) throw new Error(`Tab ${tabId} not found`);
+        return { ...tab };
+      },
+      async reload(tabId: number) {
+        for (const fn of tabUpdatedListeners) {
+          fn(tabId, { status: 'complete' });
+        }
+      },
+      async remove(tabId: number) {
+        removedTabIds.push(tabId);
+        tabsById.delete(tabId);
+      },
+      async sendMessage(tabId: number, message: RuntimeMessage): Promise<RuntimeResponse> {
+        if (message.type === 'EXTRACT_PAGE_DATA') {
+          const data = extractHook
+            ? await extractHook(tabId, message.benefitId)
+            : defaultResult(message.benefitId);
+          return { ok: true, data };
+        }
+        return { ok: true };
+      },
+      onUpdated: {
+        addListener: (fn: TabUpdatedListener) => tabUpdatedListeners.add(fn),
+        removeListener: (fn: TabUpdatedListener) => tabUpdatedListeners.delete(fn),
+      },
+    },
+    alarms: {
+      async clear() {
+        return true;
+      },
+      create() {},
+      onAlarm: {
+        addListener: (fn: AlarmListener) => alarmListeners.push(fn),
+      },
+    },
+    permissions: {
+      async contains() {
+        return false;
+      },
+    },
+    runtime: {
+      onMessage: {
+        addListener: (fn: MessageListener) => messageListeners.push(fn),
+      },
+      onStartup: {
+        addListener: () => {},
+      },
+      onInstalled: {
+        addListener: () => {},
+      },
+    },
+  };
+
+  return {
+    reset() {
+      for (const key of Object.keys(store)) delete store[key];
+      tabsById = new Map();
+      existingTabs = [];
+      createdTabIds = [];
+      removedTabIds = [];
+      extractHook = null;
+    },
+    sendMessage(message, sender = {}) {
+      return new Promise((resolve) => {
+        let responded = false;
+        const sendResponse = (res: RuntimeResponse) => {
+          if (!responded) {
+            responded = true;
+            resolve(res);
+          }
+        };
+        for (const fn of messageListeners) {
+          const asyncFlag = fn(message, sender, sendResponse);
+          if (!asyncFlag && !responded) {
+            resolve(undefined);
+          }
+        }
+      });
+    },
+    triggerAlarm(name: string) {
+      for (const fn of alarmListeners) {
+        fn({ name });
+      }
+    },
+    setExtractHook(hook) {
+      extractHook = hook;
+    },
+    setExistingTabIds(tabs) {
+      existingTabs = tabs;
+    },
+    getCreatedTabIds: () => [...createdTabIds],
+    getRemovedTabIds: () => [...removedTabIds],
+  };
+}
+
+async function waitUntil(predicate: () => Promise<boolean>, timeoutMs = 6_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error('Timed out waiting for condition');
+}
+
+describe('background 同步标签页被动上报隔离与死锁自愈', () => {
+  const harness = createMockChromeHarness();
+
+  before(async () => {
+    await import('../src/background/index');
+  });
+
+  beforeEach(async () => {
+    harness.reset();
+    await saveState(createInitialState());
+  });
+
+  it('忽略来自后台临时同步标签页的 PASSIVE_PARSE_RESULT（含 notebooklm 与关闭后晚到消息），保留普通用户页被动上报', async () => {
+    let releaseExtract!: () => void;
+    let syncTabIdObserved: number | undefined;
+    const extractStarted = new Promise<void>((resolve) => {
+      harness.setExtractHook(async (tabId, benefitId) => {
+        syncTabIdObserved = tabId;
+        resolve();
+        await new Promise<void>((r) => {
+          releaseExtract = r;
+        });
+        return {
+          benefitId,
+          status: 'synced',
+          metrics: { primaryText: '主同步结果 NotebookLM', percent: 18 },
+        };
+      });
+    });
+
+    const startRes = await harness.sendMessage({ type: 'SYNC_SINGLE', benefitId: 'notebooklm' });
+    assert.equal(startRes?.ok, true);
+
+    await extractStarted;
+    assert.ok(syncTabIdObserved !== undefined, '应创建后台同步临时标签页');
+
+    // 1. 后台临时同步标签页在同步过程中发送 notebooklm 的 PASSIVE_PARSE_RESULT -> 必须忽略
+    const passiveFromSyncTab = await harness.sendMessage(
+      {
+        type: 'PASSIVE_PARSE_RESULT',
+        payload: {
+          benefitId: 'notebooklm',
+          status: 'synced',
+          metrics: { primaryText: '临时标签页被动噪音', percent: 99 },
+        },
+      },
+      { tab: { id: syncTabIdObserved } }
+    );
+    assert.equal(passiveFromSyncTab?.ok, true);
+
+    // 2. 同一后台临时标签页上报其他 benefitId -> 也必须忽略
+    await harness.sendMessage(
+      {
+        type: 'PASSIVE_PARSE_RESULT',
+        payload: {
+          benefitId: 'gemini',
+          status: 'synced',
+          metrics: { primaryText: '临时标签页跨站噪音', percent: 88 },
+        },
+      },
+      { tab: { id: syncTabIdObserved } }
+    );
+
+    // 3. 非临时标签页在主动同步同一平台期间发来被动上报 -> 也必须忽略
+    await harness.sendMessage(
+      {
+        type: 'PASSIVE_PARSE_RESULT',
+        payload: {
+          benefitId: 'notebooklm',
+          status: 'synced',
+          metrics: { primaryText: '同平台并发被动噪音', percent: 77 },
+        },
+      },
+      { tab: { id: 999 } }
+    );
+
+    // 4. 在正在同步期间，再次触发手动同步仍应被正常拒绝
+    const duplicateRes = await harness.sendMessage({ type: 'SYNC_SINGLE', benefitId: 'gemini' });
+    assert.equal(duplicateRes?.ok, false);
+
+    // 放行主同步完成
+    releaseExtract();
+    await waitUntil(async () => !(await loadState()).syncProgress.running);
+
+    const afterSync = await loadState();
+    assert.equal(afterSync.syncProgress.running, false);
+    assert.equal(afterSync.benefits.notebooklm.metrics.primaryText, '主同步结果 NotebookLM');
+    assert.equal(afterSync.benefits.notebooklm.metrics.percent, 18);
+    assert.equal(afterSync.benefits.gemini.status, 'idle');
+    assert.ok(harness.getRemovedTabIds().includes(syncTabIdObserved));
+
+    // 5. 刚关闭的后台同步标签页若有晚到 IPC 消息，仍应忽略
+    await harness.sendMessage(
+      {
+        type: 'PASSIVE_PARSE_RESULT',
+        payload: {
+          benefitId: 'notebooklm',
+          status: 'synced',
+          metrics: { primaryText: '关闭前残余被动噪音', percent: 66 },
+        },
+      },
+      { tab: { id: syncTabIdObserved } }
+    );
+    assert.equal((await loadState()).benefits.notebooklm.metrics.percent, 18);
+
+    // 6. 同步结束后，普通用户标签页的被动上报应正常生效
+    await harness.sendMessage(
+      {
+        type: 'PASSIVE_PARSE_RESULT',
+        payload: {
+          benefitId: 'notebooklm',
+          status: 'synced',
+          metrics: { primaryText: '用户主动打开标签页更新', percent: 31 },
+        },
+      },
+      { tab: { id: 8888 } }
+    );
+    assert.equal((await loadState()).benefits.notebooklm.metrics.percent, 31);
+  });
+
+  it('持久化状态残留 syncProgress.running = true（内存未在同步）时，手动 SYNC_SINGLE 可自动恢复执行', async () => {
+    const stale = createInitialState();
+    const oldSyncedAt = Date.now() - 21 * 3600_000;
+    stale.syncProgress = {
+      running: true,
+      mode: 'all',
+      currentStep: 7,
+      totalSteps: 7,
+      currentTargetId: 'notebooklm',
+      currentLabel: '正在同步 7/7：NotebookLM',
+      startedAt: null,
+      updatedAt: null,
+      lastSyncedAt: oldSyncedAt,
+      lastCooldownUntil: null,
+    };
+    await saveState(stale);
+
+    // 提供一个已打开标签页让单次同步快速完成
+    harness.setExistingTabIds([{ id: 501, url: 'https://notebook.google.com/' }]);
+
+    const res = await harness.sendMessage({ type: 'SYNC_SINGLE', benefitId: 'notebooklm' });
+    assert.equal(res?.ok, true);
+
+    await waitUntil(async () => {
+      const s = await loadState();
+      return !s.syncProgress.running && (s.syncProgress.lastSyncedAt ?? 0) > oldSyncedAt;
+    });
+
+    const healed = await loadState();
+    assert.equal(healed.syncProgress.running, false);
+    assert.equal(healed.syncProgress.currentLabel, '同步完成');
+    assert.equal(healed.benefits.notebooklm.status, 'synced');
+  });
+
+  it('持久化状态残留 syncProgress.running = true 时，手动 SYNC_ALL 与定时 alarms.onAlarm 均可自动自愈并执行同步', async () => {
+    // 准备已打开的现有标签页加快 7 步队列执行（antigravity 固定走临时标签页）
+    harness.setExistingTabIds([
+      { id: 601, url: 'https://gemini.google.com/usage' },
+      { id: 602, url: 'https://one.google.com/storage' },
+      { id: 603, url: 'https://console.cloud.google.com/billing' },
+      { id: 604, url: 'https://one.google.com/ai/activity' },
+      { id: 605, url: 'https://colab.research.google.com/notebooks/empty.ipynb' },
+      { id: 606, url: 'https://notebook.google.com/' },
+    ]);
+
+    // 场景 A：模拟 Service Worker 重启后残留的 running=true，触发手动 SYNC_ALL
+    const stuckForManual = createInitialState();
+    const oldTs = Date.now() - 21 * 3600_000;
+    stuckForManual.syncProgress = {
+      running: true,
+      mode: 'all',
+      currentStep: 7,
+      totalSteps: 7,
+      currentTargetId: 'notebooklm',
+      currentLabel: '正在同步 7/7：NotebookLM',
+      startedAt: Date.now() - 10_000,
+      updatedAt: Date.now() - 5_000,
+      lastSyncedAt: oldTs,
+      lastCooldownUntil: null,
+    };
+    await saveState(stuckForManual);
+
+    const manualRes = await harness.sendMessage({ type: 'SYNC_ALL' });
+    assert.equal(manualRes?.ok, true);
+
+    await waitUntil(async () => {
+      const s = await loadState();
+      return !s.syncProgress.running && (s.syncProgress.lastSyncedAt ?? 0) > oldTs;
+    }, 10_000);
+
+    const afterManual = await loadState();
+    assert.equal(afterManual.syncProgress.running, false);
+    assert.equal(afterManual.benefits.antigravity.status, 'synced');
+    assert.equal(afterManual.benefits.notebooklm.status, 'synced');
+
+    // 场景 B：再次写入脏状态 running=true，触发定时 chrome.alarms.onAlarm 自动恢复
+    const stuckForAlarm = await loadState();
+    const beforeAlarmSyncedAt = stuckForAlarm.syncProgress.lastSyncedAt ?? 0;
+    stuckForAlarm.settings.autoSyncIntervalMinutes = 60;
+    stuckForAlarm.syncProgress = {
+      ...stuckForAlarm.syncProgress,
+      running: true,
+      mode: 'all',
+      currentStep: 7,
+      totalSteps: 7,
+      currentTargetId: 'notebooklm',
+      currentLabel: '正在同步 7/7：NotebookLM',
+      startedAt: Date.now() - 21 * 3600_000,
+      updatedAt: Date.now() - 21 * 3600_000,
+    };
+    await saveState(stuckForAlarm);
+
+    harness.triggerAlarm('google_ai_hub_auto_sync');
+
+    await waitUntil(async () => {
+      const s = await loadState();
+      return !s.syncProgress.running && (s.syncProgress.lastSyncedAt ?? 0) > beforeAlarmSyncedAt;
+    }, 10_000);
+
+    const afterAlarm = await loadState();
+    assert.equal(afterAlarm.syncProgress.running, false);
+    assert.equal(afterAlarm.syncProgress.currentLabel, '同步完成');
+
+    // 场景 C：Popup 打开时发送 RECONCILE_SYNC_STATE 立即清理残留脏状态
+    const stuckForPopup = await loadState();
+    stuckForPopup.syncProgress.running = true;
+    stuckForPopup.syncProgress.currentLabel = '正在同步 7/7：NotebookLM';
+    await saveState(stuckForPopup);
+
+    const reconcileRes = await harness.sendMessage({ type: 'RECONCILE_SYNC_STATE' });
+    assert.equal(reconcileRes?.ok, true);
+    assert.equal((await loadState()).syncProgress.running, false);
+  });
+});
