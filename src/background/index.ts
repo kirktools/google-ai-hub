@@ -6,13 +6,17 @@ import {
 } from '../shared/desktopSnapshot';
 import {
   applyParsedSiteResult,
+  isSyncProgressStale,
   loadState,
   normalizeState,
+  saveState,
   STORAGE_KEY,
   updateDesktopBridgeState,
   updateSyncProgress,
+  withStateLock,
 } from '../shared/storage';
 import type {
+  HubStorageState,
   ParsedSiteResult,
   RuntimeMessage,
   RuntimeResponse,
@@ -26,8 +30,74 @@ import {
 } from '../shared/utils';
 
 const AUTO_SYNC_ALARM_NAME = 'google_ai_hub_auto_sync';
+const MAX_RECENT_SYNC_TAB_IDS = 8;
+
 let isSyncLocked = false;
+let isSyncStarting = false;
+let activeSyncGeneration = 0;
 let activeSyncTarget: SyncableBenefitId | undefined;
+let activeSyncTabId: number | undefined;
+const recentSyncTabIds = new Set<number>();
+
+function markSyncTabId(tabId: number): void {
+  activeSyncTabId = tabId;
+  recentSyncTabIds.add(tabId);
+  while (recentSyncTabIds.size > MAX_RECENT_SYNC_TAB_IDS) {
+    const oldest = recentSyncTabIds.values().next().value;
+    if (oldest === undefined) break;
+    recentSyncTabIds.delete(oldest);
+  }
+}
+
+function shouldIgnorePassiveParseResult(
+  benefitId: SyncableBenefitId,
+  senderTabId: number | undefined
+): boolean {
+  if (
+    senderTabId !== undefined &&
+    (senderTabId === activeSyncTabId || recentSyncTabIds.has(senderTabId))
+  ) {
+    return true;
+  }
+  return activeSyncTarget === benefitId;
+}
+
+/**
+ * 在同步入口检查持久化 syncProgress.running 是否已卡死（如 Service Worker 重启、异常中断或历史脏状态）：
+ * 若内存中无存活同步或已超过超时阈值，则原子重置为 running: false 后继续执行。
+ */
+async function reconcileStaleSyncProgress(nowMs = Date.now()): Promise<HubStorageState> {
+  return withStateLock(async () => {
+    const state = await loadState();
+    if (
+      !isSyncProgressStale(state.syncProgress, {
+        inMemoryRunning: isSyncLocked,
+        nowMs,
+      })
+    ) {
+      return state;
+    }
+
+    if (isSyncLocked) {
+      activeSyncGeneration += 1;
+      isSyncLocked = false;
+      activeSyncTarget = undefined;
+      activeSyncTabId = undefined;
+    }
+
+    state.syncProgress = {
+      ...state.syncProgress,
+      running: false,
+      mode: null,
+      currentTargetId: null,
+      currentLabel: '',
+      startedAt: null,
+      updatedAt: null,
+    };
+    await saveState(state);
+    return state;
+  });
+}
 
 /** 推送白名单脱敏快照到本地 Native Host（未开启或无权限时静默跳过，绝不阻断扩展主流程） */
 async function pushDesktopSnapshot(
@@ -218,7 +288,11 @@ async function tryExtractFromExistingTab(
   try {
     const tabs = await chrome.tabs.query({ url: SYNC_URL_PATTERNS[benefitId] });
     const matches = tabs.filter(
-      (t) => t.id !== undefined && t.url && detectBenefitIdFromUrl(t.url) === benefitId
+      (t) =>
+        t.id !== undefined &&
+        t.id !== activeSyncTabId &&
+        t.url &&
+        detectBenefitIdFromUrl(t.url) === benefitId
     );
     if (matches.length === 0) return null;
 
@@ -271,7 +345,11 @@ async function syncSiteInReusableTab(
     if (tabId === undefined) {
       const tab = await chrome.tabs.create({ url, active: false });
       tabId = tab.id;
+      if (tabId !== undefined) {
+        markSyncTabId(tabId);
+      }
     } else {
+      markSyncTabId(tabId);
       await chrome.tabs.update(tabId, { url, active: false });
     }
 
@@ -340,12 +418,13 @@ async function runSyncQueue(
   trigger: 'manual' | 'auto' = 'manual'
 ): Promise<void> {
   if (isSyncLocked) return;
+  const myGeneration = ++activeSyncGeneration;
   isSyncLocked = true;
 
   let reusableTabId: number | undefined;
 
   try {
-    const state = await loadState();
+    const startedAt = Date.now();
 
     await updateSyncProgress({
       running: true,
@@ -354,10 +433,13 @@ async function runSyncQueue(
       totalSteps: targets.length,
       currentTargetId: null,
       currentLabel: '准备开始同步…',
+      startedAt,
+      updatedAt: startedAt,
       lastError: undefined,
     });
 
     for (let i = 0; i < targets.length; i++) {
+      if (activeSyncGeneration !== myGeneration) return;
       const targetId = targets[i];
       const meta = BENEFIT_CATALOG[targetId];
       activeSyncTarget = targetId;
@@ -369,26 +451,34 @@ async function runSyncQueue(
         totalSteps: targets.length,
         currentTargetId: targetId,
         currentLabel: `正在同步 ${i + 1}/${targets.length}：${meta.title}`,
+        updatedAt: Date.now(),
       });
 
       // Antigravity 只在扩展自己的临时标签页打开用量弹层。
       const existingResult =
         targetId === 'antigravity' ? null : await tryExtractFromExistingTab(targetId);
+      if (activeSyncGeneration !== myGeneration) return;
+
       if (existingResult) {
         const { accountChanged } = await applyParsedSiteResult(existingResult);
         if (accountChanged) await clearDesktopSnapshot();
       } else {
         const { result, tabId } = await syncSiteInReusableTab(targetId, reusableTabId);
         reusableTabId = tabId;
+        if (activeSyncGeneration !== myGeneration) return;
         const { accountChanged } = await applyParsedSiteResult(result);
         if (accountChanged) await clearDesktopSnapshot();
       }
-      activeSyncTarget = undefined;
+      if (activeSyncGeneration === myGeneration) {
+        activeSyncTarget = undefined;
+      }
 
       if (i < targets.length - 1) {
         await sleep(400);
       }
     }
+
+    if (activeSyncGeneration !== myGeneration) return;
 
     const finishedAt = Date.now();
     await updateSyncProgress({
@@ -398,45 +488,57 @@ async function runSyncQueue(
       totalSteps: targets.length,
       currentTargetId: null,
       currentLabel: '同步完成',
+      startedAt: null,
+      updatedAt: finishedAt,
       lastSyncedAt: finishedAt,
       // 仅用户手动点击「一键同步」才进入冷却；定时后台自动同步不锁死手动按钮
-      lastCooldownUntil:
-        mode === 'all' && trigger === 'manual'
-          ? finishedAt + SYNC_COOLDOWN_MS
-          : state.syncProgress.lastCooldownUntil,
+      ...(mode === 'all' && trigger === 'manual'
+        ? { lastCooldownUntil: finishedAt + SYNC_COOLDOWN_MS }
+        : {}),
       lastError: undefined,
     });
 
     // 同步完成后若已开启桌面共享，静默推送白名单快照（失败绝不阻断同步结果）
     void pushDesktopSnapshot(false).catch(() => {});
   } catch (err) {
-    await updateSyncProgress({
-      running: false,
-      mode: null,
-      currentTargetId: null,
-      currentLabel: '',
-      lastError: err instanceof Error ? err.message : '同步过程发生异常',
-    });
+    if (activeSyncGeneration === myGeneration) {
+      await updateSyncProgress({
+        running: false,
+        mode: null,
+        currentTargetId: null,
+        currentLabel: '',
+        startedAt: null,
+        updatedAt: Date.now(),
+        lastError: err instanceof Error ? err.message : '同步过程发生异常',
+      });
+    }
   } finally {
     // 整个队列完成后统一关闭这唯一一个临时后台标签页
     if (reusableTabId !== undefined) {
-      chrome.tabs.remove(reusableTabId).catch(() => {
+      try {
+        await chrome.tabs.remove(reusableTabId);
+      } catch {
         // 若用户已手动关闭，静默忽略
-      });
+      }
     }
-    isSyncLocked = false;
-    activeSyncTarget = undefined;
+    if (activeSyncGeneration === myGeneration) {
+      if (activeSyncTabId === reusableTabId) {
+        activeSyncTabId = undefined;
+      }
+      isSyncLocked = false;
+      activeSyncTarget = undefined;
+    }
   }
 }
 
 chrome.runtime.onMessage.addListener(
-  (message: RuntimeMessage, _sender, sendResponse: (res: RuntimeResponse) => void) => {
+  (message: RuntimeMessage, sender, sendResponse: (res: RuntimeResponse) => void) => {
     if (!message || typeof message !== 'object') {
       return undefined;
     }
 
     if (message.type === 'PASSIVE_PARSE_RESULT') {
-      if (message.payload.benefitId === 'antigravity' && activeSyncTarget === 'antigravity') {
+      if (shouldIgnorePassiveParseResult(message.payload.benefitId, sender.tab?.id)) {
         sendResponse({ ok: true });
         return undefined;
       }
@@ -446,6 +548,13 @@ chrome.runtime.onMessage.addListener(
           void pushDesktopSnapshot(false).catch(() => {});
           sendResponse({ ok: true });
         })
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
+    if (message.type === 'RECONCILE_SYNC_STATE') {
+      reconcileStaleSyncProgress()
+        .then(() => sendResponse({ ok: true }))
         .catch(() => sendResponse({ ok: false }));
       return true;
     }
@@ -472,7 +581,12 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (message.type === 'SYNC_ALL') {
-      loadState()
+      if (isSyncStarting) {
+        sendResponse({ ok: false, error: '当前正在同步中，请稍候…' });
+        return undefined;
+      }
+      isSyncStarting = true;
+      reconcileStaleSyncProgress()
         .then((state) => {
           if (isSyncLocked || state.syncProgress.running) {
             sendResponse({ ok: false, error: '当前正在同步中，请稍候…' });
@@ -493,12 +607,20 @@ chrome.runtime.onMessage.addListener(
           void runSyncQueue(QUICK_SYNC_QUEUE, 'all', message.automatic ? 'auto' : 'manual');
           sendResponse({ ok: true });
         })
-        .catch(() => sendResponse({ ok: false, error: '读取本地状态失败' }));
+        .catch(() => sendResponse({ ok: false, error: '读取本地状态失败' }))
+        .finally(() => {
+          isSyncStarting = false;
+        });
       return true;
     }
 
     if (message.type === 'SYNC_SINGLE') {
-      loadState()
+      if (isSyncStarting) {
+        sendResponse({ ok: false, error: '当前正在同步中，请稍候…' });
+        return undefined;
+      }
+      isSyncStarting = true;
+      reconcileStaleSyncProgress()
         .then((state) => {
           if (isSyncLocked || state.syncProgress.running) {
             sendResponse({ ok: false, error: '当前正在同步中，请稍候…' });
@@ -507,7 +629,10 @@ chrome.runtime.onMessage.addListener(
           void runSyncQueue([message.benefitId], 'single');
           sendResponse({ ok: true });
         })
-        .catch(() => sendResponse({ ok: false, error: '读取本地状态失败' }));
+        .catch(() => sendResponse({ ok: false, error: '读取本地状态失败' }))
+        .finally(() => {
+          isSyncStarting = false;
+        });
       return true;
     }
 
@@ -518,11 +643,17 @@ chrome.runtime.onMessage.addListener(
 // 低频定时同步触发
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== AUTO_SYNC_ALARM_NAME) return;
-  void loadState().then((state) => {
-    if (isSyncLocked || state.syncProgress.running) return;
-    if (state.settings.autoSyncIntervalMinutes < 60) return;
-    void runSyncQueue(QUICK_SYNC_QUEUE, 'all', 'auto');
-  });
+  if (isSyncStarting) return;
+  isSyncStarting = true;
+  void reconcileStaleSyncProgress()
+    .then((state) => {
+      if (isSyncLocked || state.syncProgress.running) return;
+      if (state.settings.autoSyncIntervalMinutes < 60) return;
+      void runSyncQueue(QUICK_SYNC_QUEUE, 'all', 'auto');
+    })
+    .finally(() => {
+      isSyncStarting = false;
+    });
 });
 
 // 当用户在设置页修改定时同步间隔或展示偏好时，同步闹钟与桌面快照
@@ -545,13 +676,21 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void updateSyncProgress({ running: false, mode: null, currentTargetId: null }).then((state) =>
-    syncAutoAlarmSchedule(state.settings.autoSyncIntervalMinutes)
-  );
+  void updateSyncProgress({
+    running: false,
+    mode: null,
+    currentTargetId: null,
+    startedAt: null,
+    updatedAt: null,
+  }).then((state) => syncAutoAlarmSchedule(state.settings.autoSyncIntervalMinutes));
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  void updateSyncProgress({ running: false, mode: null, currentTargetId: null }).then((state) =>
-    syncAutoAlarmSchedule(state.settings.autoSyncIntervalMinutes)
-  );
+  void updateSyncProgress({
+    running: false,
+    mode: null,
+    currentTargetId: null,
+    startedAt: null,
+    updatedAt: null,
+  }).then((state) => syncAutoAlarmSchedule(state.settings.autoSyncIntervalMinutes));
 });

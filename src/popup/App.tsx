@@ -9,6 +9,7 @@ import {
 } from '../shared/updateCheck';
 import {
   createInitialState,
+  isSyncProgressStale,
   loadState,
   normalizeState,
   saveManualCalibration,
@@ -203,10 +204,16 @@ export function App() {
 
     void loadState().then((loaded) => {
       setState(loaded);
-      if (
+      if (loaded.syncProgress.running) {
+        // 打开面板时通知后台核验是否存在异常卡死的 running 状态并自动自愈
+        void chrome.runtime
+          .sendMessage({ type: 'RECONCILE_SYNC_STATE' } satisfies RuntimeMessage)
+          .catch(() => {
+            // 静默忽略后台尚未唤醒时的偶发错误
+          });
+      } else if (
         !hasAutoSyncedRef.current &&
-        loaded.syncProgress.lastSyncedAt === null &&
-        !loaded.syncProgress.running
+        loaded.syncProgress.lastSyncedAt === null
       ) {
         hasAutoSyncedRef.current = true;
         void chrome.runtime
@@ -399,6 +406,9 @@ export function App() {
     showToast(isEn ? 'Restored auto/default display' : '已恢复自动/默认展示');
   };
 
+  const isEffectiveSyncRunning =
+    state.syncProgress.running && !isSyncProgressStale(state.syncProgress);
+
   // 根据套餐过滤卡片（若某项在当前套餐未包含，如免费版 Flow，仍可通过折叠展示或仅展示适用项）
   const visibleCardOrder = state.settings.cardOrder.filter((id) => {
     if (id === 'ecosystem') return true;
@@ -444,7 +454,7 @@ export function App() {
         ) : (
           <div className="space-y-2.5 p-3.5">
             {/* 首次未同步引导卡片 */}
-            {planSource === 'pending' && !state.syncProgress.running && (
+            {planSource === 'pending' && !isEffectiveSyncRunning && (
               <div className="flex items-start justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 py-2.5 text-xs text-indigo-900 dark:border-indigo-900/80 dark:bg-indigo-950/50 dark:text-indigo-200">
                 <div>
                   <p className="font-semibold">
@@ -479,7 +489,7 @@ export function App() {
             )}
 
             {/* 同步错误提示 */}
-            {state.syncProgress.lastError && !state.syncProgress.running && (
+            {state.syncProgress.lastError && !isEffectiveSyncRunning && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
                 {isEn ? 'Last sync notice: ' : '上次同步提示：'}
                 {localizeMetricText(state.syncProgress.lastError, locale)}
@@ -522,10 +532,10 @@ export function App() {
                     daysUntilReset={daysUntilReset}
                     collapsed={collapsed}
                     isSyncingThis={
-                      state.syncProgress.running &&
+                      isEffectiveSyncRunning &&
                       state.syncProgress.currentTargetId === id
                     }
-                    isGlobalSyncing={state.syncProgress.running}
+                    isGlobalSyncing={isEffectiveSyncRunning}
                     canMoveUp={canMoveUp}
                     canMoveDown={canMoveDown}
                     onToggleCollapse={() => handleToggleCollapse(id)}

@@ -15,6 +15,8 @@ interface UsageBarProps {
   daysUntilReset?: number | null;
   /** 可选：用量节奏（线性时间基准线与预留/透支百分比） */
   pace?: UsagePaceInfo | null;
+  /** 可选：该进度条对应的重置窗口已过期（now >= resetAt），隐藏节奏标签并提示待刷新 */
+  paceExpired?: boolean;
 }
 
 function formatBarLabel(label: string, mode: ProgressBarMode, locale: Locale): string {
@@ -39,6 +41,7 @@ export function UsageBar({
   monthlyReset = false,
   daysUntilReset = null,
   pace = null,
+  paceExpired = false,
 }: UsageBarProps) {
   const locale = useLocale();
   const mode = useContext(ProgressBarModeContext);
@@ -83,6 +86,18 @@ export function UsageBar({
           {isWasteRisk && (
             <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
               {locale === 'en' ? 'Unused · Expiring' : '余量多 · 防浪费'}
+            </span>
+          )}
+          {paceExpired && !activePace && (
+            <span
+              className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/70 dark:text-amber-300"
+              title={
+                locale === 'en'
+                  ? 'Reset window has already passed since last sync; refresh to update'
+                  : '该窗口已过上次同步时的重置时间，当前数值可能已过期，请刷新'
+              }
+            >
+              {locale === 'en' ? 'Window reset' : '窗口已重置，待刷新'}
             </span>
           )}
           {activePace && (

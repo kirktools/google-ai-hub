@@ -10,6 +10,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { localizeMetricText, useLocale } from '../../../shared/i18n';
+import { hasExpiredResetWindow } from '../../../shared/pace';
 import type { BenefitCatalogItem } from '../../../shared/plans';
 import type { BenefitRecord } from '../../../shared/types';
 import { formatRelativeTime } from '../../../shared/utils';
@@ -56,6 +57,11 @@ export function CardShell({
   const isUnauth = record.status === 'unauthenticated';
   const refreshFailed = record.status === 'fallback';
   const showingCachedMetrics = refreshFailed && record.source === 'auto';
+  const nowMs = Date.now();
+  const isSnapshotExpired =
+    record.source === 'auto' &&
+    record.status === 'synced' &&
+    hasExpiredResetWindow(record, nowMs);
 
   const sourceBadge = isUnauth
     ? {
@@ -79,10 +85,15 @@ export function CardShell({
             cls: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
           }
         : record.source === 'auto' && record.status === 'synced'
-          ? {
-              text: isEn ? 'Synced' : '已同步',
-              cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
-            }
+          ? isSnapshotExpired
+            ? {
+                text: isEn ? 'Stale · Refresh' : '已过期 · 待刷新',
+                cls: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+              }
+            : {
+                text: isEn ? 'Synced' : '已同步',
+                cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+              }
           : {
               text: isEn ? 'Plan ref' : '套餐参考',
               cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
@@ -179,7 +190,13 @@ export function CardShell({
           )}
 
           <div className="flex items-center justify-between pt-1">
-            <span className="text-[10px] text-slate-400 dark:text-slate-500">
+            <span
+              className={`text-[10px] ${
+                isSnapshotExpired
+                  ? 'font-medium text-amber-600 dark:text-amber-400'
+                  : 'text-slate-400 dark:text-slate-500'
+              }`}
+            >
               {showingCachedMetrics
                 ? isEn
                   ? 'Last synced: '
@@ -187,7 +204,7 @@ export function CardShell({
                 : isEn
                   ? 'Updated: '
                   : '更新：'}
-              {formatRelativeTime(record.updatedAt, Date.now(), locale)}
+              {formatRelativeTime(record.updatedAt, nowMs, locale)}
             </span>
 
             <div className="flex items-center gap-1">

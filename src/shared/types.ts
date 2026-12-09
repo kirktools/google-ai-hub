@@ -106,6 +106,10 @@ export interface SyncProgressState {
   totalSteps: number;
   currentTargetId: SyncableBenefitId | null;
   currentLabel: string;
+  /** 本轮同步开始时间戳（毫秒），仅 running=true 期间有效，用于异常中断后的超时自愈 */
+  startedAt?: number | null;
+  /** 本轮同步进度最近一次更新时间戳（毫秒），用于判断长时间无进展的卡死状态 */
+  updatedAt?: number | null;
   lastSyncedAt: number | null;
   lastCooldownUntil: number | null;
   lastError?: string;
@@ -189,6 +193,7 @@ export interface ParsedSiteResult {
 export type RuntimeMessage =
   | { type: 'SYNC_ALL'; force?: boolean; automatic?: boolean }
   | { type: 'SYNC_SINGLE'; benefitId: SyncableBenefitId }
+  | { type: 'RECONCILE_SYNC_STATE' }
   | { type: 'PASSIVE_PARSE_RESULT'; payload: ParsedSiteResult }
   | { type: 'EXTRACT_PAGE_DATA'; benefitId: SyncableBenefitId }
   | { type: 'DESKTOP_BRIDGE_PUSH'; forceTakeover?: boolean }

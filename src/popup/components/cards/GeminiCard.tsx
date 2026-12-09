@@ -1,6 +1,10 @@
 import { Sparkles } from 'lucide-react';
 import { localizeMetricText, useLocale } from '../../../shared/i18n';
-import { computeUsagePace } from '../../../shared/pace';
+import {
+  computeUsagePace,
+  formatResetInfoWithExpiry,
+  inspectResetWindow,
+} from '../../../shared/pace';
 import { CardShell } from './CardShell';
 import { UsageBar } from './UsageBar';
 import type { PlatformCardProps } from './types';
@@ -11,7 +15,22 @@ export function GeminiCard(props: PlatformCardProps) {
   const isEn = locale === 'en';
   const primaryText = localizeMetricText(record.metrics.primaryText, locale) || planMeta.defaultSummary;
   const secondaryText = localizeMetricText(record.metrics.secondaryText, locale) || planMeta.defaultSecondary;
-  const resetInfo = localizeMetricText(record.metrics.resetInfo, locale);
+  const nowMs = Date.now();
+  const fiveHourWindow =
+    record.source === 'manual'
+      ? null
+      : inspectResetWindow(record.metrics.resetInfo, '5h', record.updatedAt, nowMs);
+  const weeklyWindow = inspectResetWindow(record.metrics.resetInfo, 'weekly', record.updatedAt, nowMs);
+  const resetDisplay = record.metrics.resetInfo
+    ? formatResetInfoWithExpiry(
+        record.metrics.resetInfo,
+        ['5h', 'weekly'],
+        record.updatedAt,
+        (seg) => localizeMetricText(seg, locale) ?? seg,
+        nowMs,
+        locale
+      )
+    : null;
 
   return (
     <CardShell
@@ -49,9 +68,11 @@ export function GeminiCard(props: PlatformCardProps) {
                   record.metrics.percent,
                   record.metrics.resetInfo,
                   '5h',
-                  record.updatedAt
+                  record.updatedAt,
+                  nowMs
                 )
           }
+          paceExpired={Boolean(fiveHourWindow?.expired)}
         />
       )}
 
@@ -63,14 +84,22 @@ export function GeminiCard(props: PlatformCardProps) {
             record.metrics.secondaryPercent,
             record.metrics.resetInfo,
             'weekly',
-            record.updatedAt
+            record.updatedAt,
+            nowMs
           )}
+          paceExpired={Boolean(weeklyWindow?.expired)}
         />
       )}
 
-      {resetInfo && (
-        <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-          {resetInfo}
+      {resetDisplay && (
+        <p
+          className={`text-[11px] font-medium ${
+            resetDisplay.hasExpired
+              ? 'text-amber-600 dark:text-amber-400'
+              : 'text-indigo-600 dark:text-indigo-400'
+          }`}
+        >
+          {resetDisplay.text}
         </p>
       )}
     </CardShell>
