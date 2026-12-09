@@ -9,6 +9,22 @@ import {
   type SiteParser,
 } from './types';
 
+const INACTIVE_CREDIT_STATUS_RE =
+  /(?:^|\s)(?:已过期|已到期|已用完|已用尽|已取消|已停用|已撤销|已失效|待生效|未生效|Expired|Exhausted|Depleted|Canceled|Cancelled|Inactive|Revoked|Voided|Pending|Scheduled)$/i;
+const INACTIVE_CREDIT_ROW_PREFIX_RE =
+  /^(?:[a-z_]+\s+)?(?:已过期|已到期|已用完|已用尽|已取消|已停用|已撤销|已失效|待生效|未生效|(?:Expired|Exhausted|Depleted|Canceled|Cancelled|Inactive|Revoked|Voided|Pending|Scheduled)\b)/i;
+
+function isInactiveCreditRow(row: HTMLElement, rowText: string): boolean {
+  const cells = row.querySelectorAll<HTMLElement>('td, [role="cell"], mat-cell');
+  for (const cell of cells) {
+    const cellText = (cell.innerText || cell.textContent || '').replace(/\s+/g, ' ').trim();
+    if (cellText && cellText.length <= 32 && INACTIVE_CREDIT_STATUS_RE.test(cellText)) {
+      return true;
+    }
+  }
+  return INACTIVE_CREDIT_ROW_PREFIX_RE.test(rowText);
+}
+
 function parseCloudBillingCredits(doc: Document, text: string) {
   // 1. 解析赠金表格行（例如 Welcome credit $300.00 + Google Developer Program premium benefit $10.00）
   const rows = deepQuerySelectorAll<HTMLElement>(
@@ -25,32 +41,35 @@ function parseCloudBillingCredits(doc: Document, text: string) {
   for (const row of rows) {
     const rowText = (row.innerText || row.textContent || '').replace(/\s+/g, ' ').trim();
     if (!rowText || /赠金名称|Credit\s+name/i.test(rowText)) continue;
+    if (isInactiveCreditRow(row, rowText)) continue;
 
     // 匹配该行中所有美元金额（通常为剩余值与原始值，或仅原始值）
     const amounts = Array.from(rowText.matchAll(/\$\s*([\d,]+\.\d{2}|\d[\d,]*)/g))
       .map((m) => parseNumberToken(m[1]))
-      .filter((v): v is number => v !== undefined && v > 0);
+      .filter((v): v is number => v !== undefined && v >= 0);
 
     if (amounts.length === 0) continue;
-
-    matchedRows++;
-    if (/Developer\s+Program|CREDIT_TYPE_MONTHLY/i.test(rowText)) {
-      hasMonthlyDevCredit = true;
-    }
-    if (/Welcome\s+credit|免费试用|Free\s+trial/i.test(rowText)) {
-      hasWelcomeCredit = true;
-    }
 
     if (amounts.length >= 2) {
       // 通常第一列是剩余值、第二列是原始值（或取较小值为剩余、较大值为原始）
       const orig = Math.max(amounts[0], amounts[1]);
+      if (orig <= 0) continue;
       const rem = Math.min(amounts[0], amounts[1]);
       totalOriginal += orig;
       totalRemaining += rem;
       hasRemainingCol = true;
     } else {
+      if (amounts[0] <= 0) continue;
       totalOriginal += amounts[0];
       totalRemaining += amounts[0];
+    }
+
+    matchedRows++;
+    if (/Developer\s+Program|CREDIT_TYPE_MONTHLY/i.test(rowText)) {
+      hasMonthlyDevCredit = true;
+    }
+    if (/Welcome\s+credit|免费试用|Free\s*trial/i.test(rowText)) {
+      hasWelcomeCredit = true;
     }
   }
 
