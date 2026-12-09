@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_EXTENSION_ID = 'pcikojpobkohmeahagbdimhofmcddbbg';
@@ -334,7 +334,11 @@ export async function runPublish(
   return { status: 'published', publishState: publishResult.state || 'SUBMITTED' };
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const currentFile = fileURLToPath(import.meta.url);
+const isMain =
+  Boolean(process.argv[1]) &&
+  resolve(process.argv[1]) === currentFile &&
+  basename(currentFile) === 'publish-cws.mjs';
 if (isMain) {
   runPublish().catch((err) => {
     console.error(`❌ ${err.message}`);
