@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "google-ai-hub",
   "displayName": "Google AI Hub",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Local-first Google AI subscription & quota dashboard: reads live Antigravity usage via local agy CLI with lifecycle activity indicators, and merges shared Chrome snapshots across all 7 platforms. / Google AI 订阅权益与额度汇总看板：优先通过本机 agy CLI 实时读取 Antigravity 额度，支持生命周期钩子运行态呼吸提示，并与 Chrome 共享快照合并展示全部 7 个平台。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
