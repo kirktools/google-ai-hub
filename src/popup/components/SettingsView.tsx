@@ -27,6 +27,8 @@ import {
 import {
   buildAiUpdatePrompt,
   checkForUpdate,
+  CHROME_WEB_STORE_EXTENSION_ID,
+  CHROME_WEB_STORE_URL,
   getCurrentExtensionVersion,
   isChromeWebStoreBuild,
   RELEASES_PAGE_URL,
@@ -89,6 +91,7 @@ export function SettingsView({
       return '';
     }
   })();
+  const isOfficialStoreExt = extensionId === CHROME_WEB_STORE_EXTENSION_ID;
   const macBindingUrl = navigator.platform.startsWith('Mac') && /^[a-p]{32}$/.test(extensionId)
     ? `google-ai-hub://bind?extensionId=${extensionId}`
     : null;
@@ -656,9 +659,13 @@ export function SettingsView({
 
         {macBindingUrl && !state.settings.desktopShareEnabled && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {isEn
-              ? 'First time: click "Bind to Mac" and confirm in the menu bar app, or click "Connect Chrome" in AGY, then enable sharing.'
-              : '首次使用时，点「绑定到 Mac」在菜单栏 App 确认，或在 AGY 看板点「连接 Chrome」。完成绑定后开启共享。'}
+            {isOfficialStoreExt
+              ? isEn
+                ? 'Official Chrome Web Store build: the macOS menu bar app binds automatically on launch (or click "Connect Chrome" in AGY), then enable sharing.'
+                : '当前为 Chrome 应用商店正式版：macOS 菜单栏 App 启动后会自动绑定（AGY 看板可点「连接 Chrome」一键绑定），直接开启共享即可。'
+              : isEn
+                ? 'First time: click "Bind to Mac" and confirm in the menu bar app, or click "Connect Chrome" in AGY, then enable sharing.'
+                : '首次使用时，点「绑定到 Mac」在菜单栏 App 确认，或在 AGY 看板点「连接 Chrome」。完成绑定后开启共享。'}
           </p>
         )}
 
@@ -877,7 +884,16 @@ export function SettingsView({
               ) : null}
             </p>
           </div>
-          {!isChromeWebStoreBuild() && (
+          {isChromeWebStoreBuild() ? (
+            <button
+              type="button"
+              onClick={() => void chrome.tabs.create({ url: CHROME_WEB_STORE_URL })}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              {isEn ? 'Store Page' : '商店详情'}
+              <ExternalLink className="h-3 w-3" />
+            </button>
+          ) : (
             <button
               type="button"
               disabled={checkingUpdate}

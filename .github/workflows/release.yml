@@ -72,3 +72,18 @@ jobs:
       manifest_download_url: https://github.com/kirktools/google-ai-hub/releases/download/${{ needs.release.outputs.chrome_tag }}/google-ai-hub-chrome.zip
       manifest_release_url: https://github.com/kirktools/google-ai-hub/releases/tag/${{ needs.release.outputs.chrome_tag }}
       manifest_sha256: ${{ needs.release.outputs.chrome_sha256 }}
+
+  publish-cws:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-cws.yml
+    with:
+      ref: ${{ github.ref }}
+      publish_mode: publish
+      allow_missing_secrets: true
+    secrets:
+      CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+      CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+      CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+      CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}

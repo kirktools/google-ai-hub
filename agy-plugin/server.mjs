@@ -48,6 +48,8 @@ function startBackgroundAgyTimer() {
 
 startBackgroundAgyTimer();
 
+const OFFICIAL_CHROME_EXTENSION_ID = 'pcikojpobkohmeahagbdimhofmcddbbg';
+
 function readChromeBinding() {
   if (process.platform !== 'darwin') return { state: 'unsupported' };
 
@@ -64,14 +66,15 @@ function readChromeBinding() {
         !Array.isArray(manifest.allowed_origins) || manifest.allowed_origins.length !== 1) return unbound;
     const match = /^chrome-extension:\/\/([a-p]{32})\/$/.exec(manifest.allowed_origins[0]);
     if (!match) return unbound;
+    const isOfficialStore = match[1] === OFFICIAL_CHROME_EXTENSION_ID;
 
     try {
       accessSync(host, constants.X_OK);
-      if (lstatSync(host).isFile()) return { state: 'registered', extensionId: match[1] };
+      if (lstatSync(host).isFile()) return { state: 'registered', extensionId: match[1], isOfficialStore };
     } catch {
       // 保留登记的扩展 ID，以便修复缺失的程序。
     }
-    return { state: 'repair', extensionId: match[1] };
+    return { state: 'repair', extensionId: match[1], isOfficialStore };
   } catch {
     return unbound;
   }

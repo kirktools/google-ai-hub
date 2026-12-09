@@ -1,0 +1,81 @@
+name: Publish to Chrome Web Store
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: '构建并发布的 git ref（默认当前触发 ref）'
+        required: false
+        type: string
+      publish_mode:
+        description: '发布模式：publish（正式发布）/ draft（仅上传草稿）/ trustedTesters（测试组）'
+        required: false
+        default: 'publish'
+        type: string
+      allow_missing_secrets:
+        description: '缺少 CWS Secrets 时跳过而不报错（用于 release.yml 自动发版兜底）'
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      CHROME_EXTENSION_ID:
+        required: false
+      CHROME_CLIENT_ID:
+        required: false
+      CHROME_CLIENT_SECRET:
+        required: false
+      CHROME_REFRESH_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要构建并发布的分支或标签（留空则使用当前分支）'
+        required: false
+        type: string
+      publish_mode:
+        description: '发布模式'
+        required: true
+        default: 'publish'
+        type: choice
+        options:
+          - publish
+          - draft
+          - trustedTesters
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chrome-web-store-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build and package extension
+        run: pnpm package
+      - name: Upload and publish to Chrome Web Store
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CWS_PUBLISH_MODE: ${{ inputs.publish_mode || 'publish' }}
+        run: |
+          ARGS=(--zip release/google-ai-hub-chrome.zip --mode "$CWS_PUBLISH_MODE")
+          if [ "${{ inputs.allow_missing_secrets }}" = "true" ]; then
+            ARGS+=(--allow-missing-secrets)
+          fi
+          node scripts/publish-cws.mjs "${ARGS[@]}"

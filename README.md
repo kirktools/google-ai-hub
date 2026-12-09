@@ -8,7 +8,7 @@
 
 纯本地运行 · 零账号密码输入 · 零第三方数据上传 · 自动识别套餐 · 一键静默同步
 
-[官方网站](https://kirktools.github.io/google-ai-hub/) · [English README](README.en.md) · [快速安装](#三快速安装与-chrome-加载指南) · [安全与隐私承诺](#四安全与隐私承诺为什么可以放心使用) · [项目架构](#六目录结构与二次开发) · [AI 项目索引](site/llms.txt)
+[Chrome 应用商店](https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg) · [官方网站](https://kirktools.github.io/google-ai-hub/) · [English README](README.en.md) · [快速安装](#三快速安装与-chrome-加载指南) · [安全与隐私承诺](#四安全与隐私承诺为什么可以放心使用) · [项目架构](#六目录结构与二次开发) · [AI 项目索引](site/llms.txt)
 
 <br />
 
@@ -72,6 +72,14 @@
 
 ### 安装 Chrome 扩展
 
+#### 方式一：Chrome 应用商店一键安装（推荐）
+
+1. 打开 [Chrome 应用商店（Quota Hub for Google AI）](https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg)（支持 Chrome / Edge / Arc / Brave）。
+2. 点击「添加至 Chrome」完成安装，后续版本由商店自动更新（官方扩展 ID：`pcikojpobkohmeahagbdimhofmcddbbg`）。
+3. 在已登录 Google 的浏览器配置文件中点击工具栏扩展图标，即可自动静默同步全部 7 大平台余量。
+
+#### 方式二：GitHub Releases 离线包（备用 / 开发者）
+
 1. 下载 [google-ai-hub-chrome.zip](https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip)，解压到长期保留的本地目录。
 2. 打开 `chrome://extensions/`，开启右上角「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的文件夹。
@@ -82,7 +90,7 @@
 把下面这段发给 AI。能访问本机的助手可以先准备文件，具备桌面控制能力时也可以协助操作 Chrome。Chrome 或系统的确认弹窗由你处理。
 
 ```text
-请按 https://kirktools.github.io/google-ai-hub/install.md 帮我安装 Google AI Hub。默认只装 Chrome 扩展；如果我明确需要 macOS App 或 AGY 插件，再帮我配置桌面共享。若无法读取指南，请下载 https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip，解压到固定目录，并指引我在 chrome://extensions/ 加载含 manifest.json 的文件夹。需要我亲自操作时，请告诉我在哪个界面点什么。
+请按 https://kirktools.github.io/google-ai-hub/install.md 帮我安装 Google AI Hub。默认只装 Chrome 扩展，优先引导我从 Chrome 应用商店安装（https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg）；仅在无法访问商店或我明确需要离线包时，再下载 https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip 解压加载。如果我明确需要 macOS App 或 AGY 插件，再帮我配置桌面共享。需要我亲自操作时，请告诉我在哪个界面点什么。
 ```
 
 ### 可选桌面看板
@@ -95,7 +103,7 @@ Chrome 扩展负责采集 Google One、AI Studio / Cloud 赠金、Flow、Colab�
 | 驻留系统菜单栏，随时查看额度与 AGY 呼吸提示 | 全页（`global`）与对话侧边栏（`aux_pane`）双形态 |
 | [下载 DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS 安装说明](desktop/macos/README.md) | `agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin` · [AGY 安装说明](agy-plugin/README.md) |
 
-首次绑定或更换 Chrome 扩展时，从当前 Chrome 扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」。在 macOS 菜单栏 App 中确认即完成桥接注册，再回到同一个扩展开启共享；共享已开启时，点击「发布快照」。AGY 插件开箱即看本机 Antigravity 额度与运行态呼吸提示，复用上述绑定后即可合并查看全部 7 个平台。
+**桌面共享绑定**：使用 Chrome 应用商店正式版（`pcikojpobkohmeahagbdimhofmcddbbg`）时，macOS 菜单栏 App 启动后即**自动完成本地桥接绑定**（AGY 看板也可点「连接 Chrome」一键绑定商店版），无需复制粘贴扩展 ID，直接在 Chrome 扩展开启「桌面共享」即可。若使用本地解压/开发版扩展，在当前扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」确认切换即可。
 
 ### 从源码构建（开发者）
 

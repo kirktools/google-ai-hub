@@ -8,7 +8,7 @@
 
 100% Local · Zero Password / API Key Input · Zero Third-Party Uploads · Auto Plan Detection · One-Click Silent Sync
 
-[Website](https://kirktools.github.io/google-ai-hub/) · [简体中文 README](README.md) · [Quick Install](#quick-install) · [Security & Privacy](#security--privacy) · [Architecture](#architecture) · [AI Index](site/llms.txt)
+[Chrome Web Store](https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg) · [Website](https://kirktools.github.io/google-ai-hub/) · [简体中文 README](README.md) · [Quick Install](#quick-install) · [Security & Privacy](#security--privacy) · [Architecture](#architecture) · [AI Index](site/llms.txt)
 
 <br />
 
@@ -72,6 +72,14 @@ If you subscribe to **Google AI Plus / Google AI Pro / Google AI Ultra (5x / 20x
 
 ### Chrome / Edge / Arc / Brave Extension
 
+#### Option 1: Chrome Web Store (Recommended)
+
+1. Open [Quota Hub for Google AI on the Chrome Web Store](https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg).
+2. Click **Add to Chrome** — updates are delivered automatically by Chrome, with a fixed official Extension ID (`pcikojpobkohmeahagbdimhofmcddbbg`) that auto-binds with the optional macOS companion app.
+3. Click the extension icon in a Chrome profile signed into Google to run your first sync.
+
+#### Option 2: Offline ZIP from GitHub Releases (Fallback / Developers)
+
 1. Download [google-ai-hub-chrome.zip](https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip) and extract it to a permanent folder.
 2. Open `chrome://extensions/` and enable **Developer mode** in the top-right corner.
 3. Click **Load unpacked** and select the folder containing `manifest.json`.
@@ -82,12 +90,12 @@ If you subscribe to **Google AI Plus / Google AI Pro / Google AI Ultra (5x / 20x
 Paste the prompt below to any local-capable AI assistant:
 
 ```text
-Please install Google AI Hub following https://kirktools.github.io/google-ai-hub/install.md. Install the Chrome extension by default; only set up the macOS app or AGY plugin if I explicitly ask. If you cannot fetch the guide, download https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip, extract it to a permanent folder, and guide me to load the folder containing manifest.json in chrome://extensions/. Let me handle any browser or OS confirmation dialogs.
+Please install Google AI Hub following https://kirktools.github.io/google-ai-hub/install.md. Install the Chrome extension by default, preferring the Chrome Web Store listing (https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg); only use the offline ZIP (https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip) if the store is unavailable or I ask for it. Only set up the macOS app or AGY plugin if I explicitly ask. Let me handle any browser or OS confirmation dialogs.
 ```
 
 ### Optional Desktop Companions
 
-Both companions read local **Antigravity** usage directly via `agy usage --json` (with Chrome snapshot fallback) and can merge all 7 platforms via opt-in local desktop sharing:
+Both companions read local **Antigravity** usage directly via `agy usage --json` (with Chrome snapshot fallback) and can merge all 7 platforms via opt-in local desktop sharing. With the Chrome Web Store extension (`pcikojpobkohmeahagbdimhofmcddbbg`), the macOS Menu Bar App binds automatically on launch (and AGY offers one-click binding); unpacked developer builds remain supported via custom ID binding:
 
 | macOS Menu Bar App | Antigravity (AGY) Plugin |
 | :---: | :---: |

@@ -3,6 +3,7 @@ import Foundation
 
 extension ChromeBridgeBinding {
     static let didChange = Notification.Name("GoogleAIHub.chromeBridgeBindingDidChange")
+    private static let didManuallyUnbindKey = "GoogleAIHub.didManuallyUnbindChrome"
 
     static func extensionID(from url: URL) -> String? {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -19,11 +20,27 @@ extension ChromeBridgeBinding {
     static func register(_ id: String, replacing previousID: String?) throws {
         let bundledHost = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/google-ai-hub-host")
         try register(id, replacing: previousID, appSupport: applicationSupport(), bundledHost: bundledHost)
+        UserDefaults.standard.removeObject(forKey: didManuallyUnbindKey)
         NotificationCenter.default.post(name: didChange, object: nil)
+    }
+
+    @discardableResult
+    static func ensureOfficialStoreBindingIfAllowed() -> Bool {
+        guard !UserDefaults.standard.bool(forKey: didManuallyUnbindKey) else { return false }
+        let bundledHost = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/google-ai-hub-host")
+        guard let support = try? applicationSupport(),
+              let changed = try? ensureOfficialStoreBinding(appSupport: support, bundledHost: bundledHost) else {
+            return false
+        }
+        if changed {
+            NotificationCenter.default.post(name: didChange, object: nil)
+        }
+        return changed
     }
 
     static func remove(_ expectedID: String) throws {
         try remove(expectedID, appSupport: applicationSupport())
+        UserDefaults.standard.set(true, forKey: didManuallyUnbindKey)
         NotificationCenter.default.post(name: didChange, object: nil)
     }
 }
@@ -35,6 +52,7 @@ final class ChromeBindingDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MacUpdateInstaller.cleanupCompletedUpdate(at: Bundle.main.bundleURL, arguments: CommandLine.arguments)
+        ChromeBridgeBinding.ensureOfficialStoreBindingIfAllowed()
         statusBarController = StatusBarController()
     }
 

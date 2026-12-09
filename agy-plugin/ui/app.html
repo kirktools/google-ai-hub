@@ -781,16 +781,18 @@
           bindingPanel.hidden = state.state === 'unsupported';
           btnBinding.hidden = state.state === 'missing_host';
           if (state.state === 'registered') {
-            bindingStatus.textContent = `已注册扩展 ID：${state.extensionId}`;
+            bindingStatus.textContent = state.isOfficialStore
+              ? `已绑定 Chrome 应用商店正式版（${state.extensionId}）`
+              : `已注册扩展 ID：${state.extensionId}`;
             btnBinding.textContent = '管理绑定';
           } else if (state.state === 'repair') {
             bindingStatus.textContent = '已登记扩展，但桥接程序缺失。';
             btnBinding.textContent = '修复绑定';
           } else {
             bindingStatus.textContent = ({
-              unbound: '首次使用请连接 Chrome 扩展。',
+              unbound: '点击右侧「连接 Chrome」可一键绑定 Chrome 应用商店正式版（亦支持自定义扩展 ID）。',
               busy: '请完成已打开的 macOS 绑定弹窗。',
-              missing_host: '当前可直接同步本机 agy 额度；如需同步其余 6 个平台，通过 macOS 菜单栏 App 完成一次 Chrome 绑定即可共用快照。',
+              missing_host: '当前可直接同步本机 agy 额度；如需同步其余 6 个平台，安装并打开 macOS 菜单栏 App（自动绑定商店版 Chrome 扩展）即可共用快照。',
             })[state.state] || state.message || '无法检查 Chrome 绑定。';
             btnBinding.textContent = '连接 Chrome';
           }

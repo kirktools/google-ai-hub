@@ -49,8 +49,10 @@ if (previous) {
 }
 
 const releases = releaseList ? JSON.parse(readFileSync(releaseList, 'utf8')).flat() : [];
+const chromeWebStoreUrl = 'https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg';
 const downloads = [
-  `- [Chrome 扩展 ${tag}](${releasesUrl}/download/${tag}/google-ai-hub-chrome.zip)`,
+  `- [Chrome 应用商店一键安装（推荐）](${chromeWebStoreUrl})`,
+  `- [Chrome 扩展离线 ZIP ${tag}](${releasesUrl}/download/${tag}/google-ai-hub-chrome.zip)`,
 ];
 const macosPattern = /^macos-v\d+\.\d+\.\d+$/;
 const macosFiles = ['google-ai-hub-macos.dmg', 'google-ai-hub-macos.zip', 'google-ai-hub-macos-preview.zip'];

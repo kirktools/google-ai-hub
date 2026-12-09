@@ -53,11 +53,11 @@
             无需输入密码、Cookie 或 API Key。直接复用你浏览器里的 Google 登录态，自动识别 Plus / Pro / Ultra 套餐，一键静默汇总 7 大平台真实余量，告别月底清零浪费。
           </p>
           <div class="actions">
-            <a class="btn btn-primary" href="https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip" data-i18n="hero.ctaPrimary">
-              下载 Chrome 扩展（ZIP）
+            <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg" target="_blank" rel="noopener noreferrer" data-i18n="hero.ctaPrimary">
+              从 Chrome 应用商店安装
             </a>
             <a class="btn btn-secondary" href="#install" data-i18n="hero.ctaSecondary">
-              安装与 AI 助手指令
+              更多安装方式与 AI 指令
             </a>
           </div>
           <div class="trust-row">
@@ -413,19 +413,46 @@
         <div class="section-head centered">
           <span class="section-kicker" data-i18n="install.kicker">快速开始</span>
           <h2 data-i18n="install.title">一分钟装好，开箱即用。</h2>
-          <p class="section-desc" data-i18n="install.desc">选择最适合你的安装方式。预构建 ZIP 无需 Node.js，也可直接交给 AI 助手协助完成。</p>
+          <p class="section-desc" data-i18n="install.desc">推荐从 Chrome 应用商店一键安装并自动更新，也可使用离线 ZIP 或交给 AI 助手协助完成。</p>
         </div>
 
         <div class="segmented-wrap">
           <div class="segmented" role="tablist" aria-label="Installation methods" data-segmented="install">
-            <button class="seg-btn" role="tab" aria-selected="true" data-target="inst-zip" data-i18n="install.tabZip">直接下载 ZIP</button>
+            <button class="seg-btn" role="tab" aria-selected="true" data-target="inst-store" data-i18n="install.tabStore">Chrome 应用商店（推荐）</button>
+            <button class="seg-btn" role="tab" aria-selected="false" data-target="inst-zip" data-i18n="install.tabZip">离线 ZIP</button>
             <button class="seg-btn" role="tab" aria-selected="false" data-target="inst-ai" data-i18n="install.tabAi">请 AI 助手安装</button>
             <button class="seg-btn" role="tab" aria-selected="false" data-target="inst-src" data-i18n="install.tabSrc">从源码构建</button>
           </div>
         </div>
 
-        <!-- Tab 1: Direct ZIP -->
-        <div class="install-pane is-active" id="inst-zip">
+        <!-- Tab 1: Chrome Web Store (Recommended) -->
+        <div class="install-pane is-active" id="inst-store">
+          <div class="steps-grid">
+            <div class="step-card">
+              <span class="step-num">1</span>
+              <h3 data-i18n="install.cws1Title">商店一键安装</h3>
+              <p data-i18n="install.cws1Desc">打开 Chrome 应用商店页面，点击「添加至 Chrome」即可安装，后续版本由商店自动更新，无需手动覆盖目录。</p>
+            </div>
+            <div class="step-card">
+              <span class="step-num">2</span>
+              <h3 data-i18n="install.cws2Title">固定图标并自动同步</h3>
+              <p data-i18n="install.cws2Desc">在已登录 Google 的浏览器中点击工具栏扩展图标，首次打开自动静默同步 7 大平台余量，此后按小时低频刷新。</p>
+            </div>
+            <div class="step-card">
+              <span class="step-num">3</span>
+              <h3 data-i18n="install.cws3Title">桌面端免配自动绑定</h3>
+              <p data-i18n="install.cws3Desc">商店版拥有唯一固定扩展 ID：安装 macOS 菜单栏 App 后启动即自动绑定，在扩展里开启「桌面共享」即可同步。</p>
+            </div>
+          </div>
+          <div style="text-align:center;margin-top:26px;">
+            <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg" target="_blank" rel="noopener noreferrer" data-i18n="install.cwsBtn">
+              前往 Chrome 应用商店安装
+            </a>
+          </div>
+        </div>
+
+        <!-- Tab 2: Direct ZIP -->
+        <div class="install-pane" id="inst-zip">
           <div class="steps-grid">
             <div class="step-card">
               <span class="step-num">1</span>
@@ -450,14 +477,14 @@
           </div>
         </div>
 
-        <!-- Tab 2: AI Assistant -->
+        <!-- Tab 3: AI Assistant -->
         <div class="install-pane" id="inst-ai">
           <div class="code-card">
             <div class="code-card-head">
               <span data-i18n="install.aiHead">复制下面指令发送给你的 AI 编程助手</span>
               <button data-copy-prompt="ai-install-prompt" type="button" class="link-pill" data-i18n="install.copyPrompt">复制指令</button>
             </div>
-            <pre id="ai-install-prompt" class="ai-prompt-code">请按 https://kirktools.github.io/google-ai-hub/install.md 帮我安装 Google AI Hub。默认只装 Chrome 扩展；如果我明确需要 macOS App 或 AGY 插件，再帮我配置桌面共享。若无法读取指南，请下载 https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip，解压到固定目录，并指引我在 chrome://extensions/ 加载含 manifest.json 的文件夹。需要我亲自操作时，请告诉我在哪个界面点什么。</pre>
+            <pre id="ai-install-prompt" class="ai-prompt-code">请按 https://kirktools.github.io/google-ai-hub/install.md 帮我安装 Google AI Hub。默认只装 Chrome 扩展，优先引导我从 Chrome 应用商店安装（https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg）；仅在无法访问商店或我明确需要离线包时，再下载 https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip 解压加载。如果我明确需要 macOS App 或 AGY 插件，再帮我配置桌面共享。需要我亲自操作时，请告诉我在哪个界面点什么。</pre>
             <div class="code-card-foot">
               <span data-i18n="install.aiNote">Chrome 与系统权限弹窗仍由你亲自确认。</span>
               <a class="text-link" href="install.md" data-i18n="install.aiGuide">查看完整 install.md →</a>
@@ -677,8 +704,8 @@ pnpm check</pre>
         'hero.badge': 'Chrome Manifest V3 · Open Source · 100% Local',
         'hero.title': 'All your Google AI quotas, in one calm dashboard.',
         'hero.lead': 'No passwords, cookies, or API keys. Google AI Hub reuses your existing Chrome session, auto-detects Plus / Pro / Ultra plans, and silently gathers 7 platforms in one click.',
-        'hero.ctaPrimary': 'Download Chrome Extension (ZIP)',
-        'hero.ctaSecondary': 'Install & AI Prompt',
+        'hero.ctaPrimary': 'Install from Chrome Web Store',
+        'hero.ctaSecondary': 'More Install Options & AI Prompt',
         'hero.trust1': 'Zero passwords or API keys',
         'hero.trust2': 'Zero third-party uploads',
         'hero.trust3': 'Chrome / Edge / Arc / Brave',
@@ -766,10 +793,18 @@ pnpm check</pre>
         'privacy.policyLink': 'Read Full Privacy Policy →',
         'install.kicker': 'Quick Start',
         'install.title': 'Up and running in under a minute.',
-        'install.desc': 'Prebuilt ZIP requires no Node.js — or hand the one-paragraph prompt to your AI assistant.',
-        'install.tabZip': 'Direct ZIP',
+        'install.desc': 'One-click install from the Chrome Web Store with auto-updates — or use the offline ZIP / AI prompt.',
+        'install.tabStore': 'Chrome Web Store (Rec.)',
+        'install.tabZip': 'Offline ZIP',
         'install.tabAi': 'Ask an AI Assistant',
         'install.tabSrc': 'Build from Source',
+        'install.cws1Title': 'One-Click Store Install',
+        'install.cws1Desc': 'Open the Chrome Web Store listing and click "Add to Chrome". Future updates arrive automatically without manual folder replacement.',
+        'install.cws2Title': 'Pin Icon & Auto-Sync',
+        'install.cws2Desc': 'Click the toolbar icon in a Chrome profile signed into Google. First open syncs all 7 platforms silently, then refreshes hourly.',
+        'install.cws3Title': 'Zero-Config Desktop Binding',
+        'install.cws3Desc': 'The official store build uses a fixed Extension ID: the macOS menu bar app binds automatically on launch — just enable Desktop Sharing.',
+        'install.cwsBtn': 'Install from Chrome Web Store',
         'install.s1Title': 'Download & Extract ZIP',
         'install.s1Desc': 'Download google-ai-hub-chrome.zip and extract it into a permanent folder on your machine.',
         'install.s2Title': 'Load Unpacked in Chrome',
@@ -791,7 +826,7 @@ pnpm check</pre>
       };
 
       const ZH_PROMPT = document.getElementById('ai-install-prompt').textContent;
-      const EN_PROMPT = 'Please install Google AI Hub following https://kirktools.github.io/google-ai-hub/install.md. Install the Chrome extension by default; only set up the macOS app or AGY plugin if I explicitly ask. If you cannot fetch the guide, download https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip, extract it to a permanent folder, and guide me to load the folder containing manifest.json in chrome://extensions/. Let me handle any browser or OS confirmation dialogs.';
+      const EN_PROMPT = 'Please install Google AI Hub following https://kirktools.github.io/google-ai-hub/install.md. Install the Chrome extension by default, preferring the Chrome Web Store listing (https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg); only use the offline ZIP (https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip) if the store is unavailable or I ask for it. Only set up the macOS app or AGY plugin if I explicitly ask. Let me handle any browser or OS confirmation dialogs.';
 
       const zhCache = new Map();
       document.querySelectorAll('[data-i18n]').forEach((el) => {

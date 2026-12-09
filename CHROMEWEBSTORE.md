@@ -141,10 +141,63 @@ No — all quota snapshots and preferences are read locally and stored exclusive
 
 ## Distribution & Developer Info
 
-- **Visibility**: Public (recommended: check **"Defer publishing"** / manual publish after review so you can align docs, website, and macOS companion Extension ID before going live)
+- **Extension ID**: `pcikojpobkohmeahagbdimhofmcddbbg`
+- **Store Listing URL**: `https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg`
+- **Visibility**: Public
 - **Regions**: All regions
 - **Homepage URL**: `https://kirktools.github.io/google-ai-hub/`
 - **Support URL**: `https://github.com/kirktools/google-ai-hub/issues`
+
+---
+
+## Automated Publishing via GitHub Actions
+
+推送 `v*.*.*` 标签触发 `.github/workflows/release.yml` 时，除自动创建 GitHub Release 与部署官网外，还会调用 `.github/workflows/publish-cws.yml`（内部执行 `scripts/publish-cws.mjs`）自动上传最新 ZIP 并提交 Chrome 应用商店发布；同时支持在 GitHub Actions 页面手动运行 **Publish to Chrome Web Store**（支持选择 `publish` / `draft` / `trustedTesters` 模式）。
+
+> 若尚未配置下方 Secrets，`release.yml` 会自动跳过商店发布步骤并输出提示，不会阻塞 GitHub Release 与官网部署。
+
+### 1. 配置 Repository Secrets
+
+在 GitHub 仓库 **Settings → Secrets and variables → Actions** 中添加以下 Secrets：
+
+| Secret 名称 | 是否必填 | 说明 |
+|---|---|---|
+| `CHROME_CLIENT_ID` | 必填 | Google Cloud OAuth 2.0 Client ID（桌面应用类型） |
+| `CHROME_CLIENT_SECRET` | 必填 | Google Cloud OAuth 2.0 Client Secret |
+| `CHROME_REFRESH_TOKEN` | 必填 | 授权 `https://www.googleapis.com/auth/chromewebstore` 作用域后获取的长期 Refresh Token |
+| `CHROME_EXTENSION_ID` | 可选 | 默认为 `pcikojpobkohmeahagbdimhofmcddbbg`，一般无需配置 |
+
+### 2. 获取 OAuth2 Refresh Token（首次一次性配置）
+
+1. 在 [Google Cloud Console](https://console.cloud.google.com/) 启用 **Chrome Web Store API**。
+2. 在 **OAuth 同意屏幕** 配置应用（测试模式下将你的开发者 Google 账号加入 Test users；建议发布为 Production 避免测试模式 Refresh Token 7 天过期）。
+3. 在 **凭据 → 创建凭据 → OAuth 客户端 ID** 选择「桌面应用（Desktop app）」，记录 `CHROME_CLIENT_ID` 和 `CHROME_CLIENT_SECRET`。
+4. 在浏览器打开授权链接（替换 `<CLIENT_ID>`）：
+   ```text
+   https://accounts.google.com/o/oauth2/auth?response_type=code&scope=https://www.googleapis.com/auth/chromewebstore&client_id=<CLIENT_ID>&redirect_uri=urn:ietf:wg:oauth:2.0:oob
+   ```
+   （若 Google 提示 `oob` 已弃用，可将 `redirect_uri` 改为 `http://localhost` 并在跳转后的地址栏复制 `code=` 参数。）
+5. 用拿到的 `code` 换取 `refresh_token`：
+   ```bash
+   curl -X POST https://oauth2.googleapis.com/token \
+     -d "client_id=<CLIENT_ID>" \
+     -d "client_secret=<CLIENT_SECRET>" \
+     -d "code=<AUTH_CODE>" \
+     -d "grant_type=authorization_code" \
+     -d "redirect_uri=http://localhost"
+   ```
+6. 将返回的 `refresh_token` 填入 GitHub Secret `CHROME_REFRESH_TOKEN`。
+
+### 3. 本地预演与手动发布命令
+
+```bash
+# 本地构建并预演（不调用远程 API）
+pnpm package
+pnpm publish:cws -- --dry-run
+
+# 仅上传草稿（需设置 CHROME_CLIENT_ID / CHROME_CLIENT_SECRET / CHROME_REFRESH_TOKEN）
+pnpm publish:cws -- --mode draft
+```
 
 ---
 
@@ -152,4 +205,4 @@ No — all quota snapshots and preferences are read locally and stored exclusive
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.1.0 | 2026-12-09 | Initial Chrome Web Store submission: renamed to Quota Hub for Google AI, shortened EN description to 125 chars, auto-disabled GitHub manual update prompt on CWS builds, added bilingual privacy policy and 1280×800 store assets. | Draft |
+| 1.1.0 | 2026-12-09 | Initial Chrome Web Store submission (`pcikojpobkohmeahagbdimhofmcddbbg`): renamed to Quota Hub for Google AI, shortened EN description to 125 chars, auto-disabled GitHub manual update prompt on CWS builds, added bilingual privacy policy, 1280×800 store assets, desktop auto-binding, and GitHub Actions CWS auto-publish workflow. | Published / Ready |

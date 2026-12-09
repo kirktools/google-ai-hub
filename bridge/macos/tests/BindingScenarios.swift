@@ -86,7 +86,17 @@ enum BindingScenarios {
         precondition(!ChromeBridgeBinding.hasInstalledHost(in: support))
         try ChromeBridgeBinding.register(nextID, replacing: nextID, appSupport: support, bundledHost: firstCopy)
         try ping(host)
-        print("通过：\(scenario)，含复用、卸载、换绑、过期确认、解绑与修复。")
+
+        // 验证官方商店 ID 合法性及自动绑定不会覆盖已有自定义绑定，未绑定时可自动绑定。
+        precondition(ChromeBridgeBinding.isValidID(ChromeBridgeBinding.officialStoreExtensionID))
+        precondition(try ChromeBridgeBinding.ensureOfficialStoreBinding(appSupport: support, bundledHost: firstCopy) == false)
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == nextID)
+        try ChromeBridgeBinding.remove(nextID, appSupport: support)
+        precondition(try ChromeBridgeBinding.ensureOfficialStoreBinding(appSupport: support, bundledHost: firstCopy) == true)
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == ChromeBridgeBinding.officialStoreExtensionID)
+        precondition(ChromeBridgeBinding.isOfficialStoreID(ChromeBridgeBinding.registeredID(appSupport: support)))
+
+        print("通过：\(scenario)，含复用、卸载、换绑、过期确认、解绑、修复与商店版自动绑定。")
     }
 
     private static func inode(of host: URL) throws -> NSNumber? {
