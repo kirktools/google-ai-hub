@@ -78,6 +78,7 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/publish-cws.yml
+    secrets: inherit
     with:
       ref: ${{ github.ref }}
       download_url: https://github.com/kirktools/google-ai-hub/releases/download/${{ needs.release.outputs.chrome_tag }}/google-ai-hub-chrome.zip

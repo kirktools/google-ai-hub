@@ -17,7 +17,7 @@ function parseArgs(argv) {
   const opts = {
     zip: 'release/google-ai-hub-chrome.zip',
     mode: process.env.CWS_PUBLISH_MODE || 'publish',
-    expectedVersion: (process.env.CWS_EXPECTED_VERSION || '').trim(),
+    expectedVersion: (process.env.CWS_EXPECTED_VERSION || '').trim().replace(/^v/i, ''),
     expectedSha256: (process.env.CWS_EXPECTED_SHA256 || '').trim().toLowerCase(),
     dryRun: false,
     allowMissingSecrets: false,

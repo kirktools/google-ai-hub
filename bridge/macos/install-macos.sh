@@ -63,6 +63,7 @@ cat > "${MANIFEST_PATH}" <<EOF
 EOF
 
 chmod 600 "${MANIFEST_PATH}"
+rm -f "${BIN_DIR}/.chrome-binding-optout"
 
 echo ""
 echo "✅ 注册完成！现在可以回到 Chrome 扩展的「设置 -> 桌面共享」开启开关并点击「检测连接」。"
