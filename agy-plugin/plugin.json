@@ -3,12 +3,12 @@
   "name": "google-ai-hub",
   "displayName": "Google AI Hub",
   "version": "0.2.2",
-  "description": "Google AI 订阅权益与额度汇总看板：优先通过本机 agy CLI 实时读取 Antigravity 额度，支持生命周期钩子运行态呼吸提示，并与 Chrome 共享快照合并展示全部 7 个平台。",
+  "description": "Local-first Google AI subscription & quota dashboard: reads live Antigravity usage via local agy CLI with lifecycle activity indicators, and merges shared Chrome snapshots across all 7 platforms. / Google AI 订阅权益与额度汇总看板：优先通过本机 agy CLI 实时读取 Antigravity 额度，支持生命周期钩子运行态呼吸提示，并与 Chrome 共享快照合并展示全部 7 个平台。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "打开 Google AI Hub 额度看板",
-    "在侧边栏打开 Google AI Hub 查看剩余额度",
-    "打开 Google AI Hub 面板查看各平台用量"
+    "Open the Google AI Hub quota dashboard",
+    "Show Google AI Hub in the side panel to check remaining quotas",
+    "打开 Google AI Hub 额度看板查看各平台剩余用量"
   ],
   "author": {
     "name": "kirktools",

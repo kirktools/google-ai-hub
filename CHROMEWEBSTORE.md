@@ -211,4 +211,4 @@ pnpm publish:cws --mode staged
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.1.0 | 2026-12-09 | Initial Chrome Web Store submission (`pcikojpobkohmeahagbdimhofmcddbbg`): renamed to Quota Hub for Google AI, shortened EN description to 125 chars, auto-disabled GitHub manual update prompt on CWS builds, added bilingual privacy policy, 1280×800 store assets, desktop auto-binding, and GitHub Actions CWS API v2 auto-publish workflow. | Pending review |
+| 1.1.0 | 2026-12-09 | Initial Chrome Web Store submission (`pcikojpobkohmeahagbdimhofmcddbbg`): renamed to Quota Hub for Google AI, shortened EN description to 125 chars, auto-disabled GitHub manual update prompt on CWS builds, added bilingual privacy policy, 1280×800 store assets, desktop auto-binding, and GitHub Actions CWS API v2 auto-publish workflow. | Published |
