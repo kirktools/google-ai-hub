@@ -4,28 +4,31 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: '构建并发布的 git ref（默认当前触发 ref）'
+        description: '检出脚本所使用的 git ref（默认当前触发 ref）'
+        required: false
+        type: string
+      download_url:
+        description: '复用已发布的 GitHub Release ZIP 下载地址（传入时不再重新构建）'
+        required: false
+        type: string
+      expected_sha256:
+        description: '与 GitHub Release / versions.json 一致的 ZIP SHA-256 校验值'
+        required: false
+        type: string
+      expected_version:
+        description: '期望发布版本号（与 ZIP 内 manifest.json version 校验一致）'
         required: false
         type: string
       publish_mode:
-        description: '发布模式：publish（正式发布）/ draft（仅上传草稿）/ trustedTesters（测试组）'
+        description: 'API v2 发布模式：publish（DEFAULT_PUBLISH）/ staged（STAGED_PUBLISH）/ draft（仅上传草稿）'
         required: false
         default: 'publish'
         type: string
       allow_missing_secrets:
-        description: '缺少 CWS Secrets 时跳过而不报错（用于 release.yml 自动发版兜底）'
+        description: '缺少 CWS Environment Secrets 时跳过而不报错（用于 release.yml 自动发版兜底）'
         required: false
         default: false
         type: boolean
-    secrets:
-      CHROME_EXTENSION_ID:
-        required: false
-      CHROME_CLIENT_ID:
-        required: false
-      CHROME_CLIENT_SECRET:
-        required: false
-      CHROME_REFRESH_TOKEN:
-        required: false
   workflow_dispatch:
     inputs:
       ref:
@@ -33,14 +36,14 @@ on:
         required: false
         type: string
       publish_mode:
-        description: '发布模式'
+        description: 'Chrome Web Store API v2 发布模式'
         required: true
-        default: 'publish'
+        default: 'draft'
         type: choice
         options:
           - publish
+          - staged
           - draft
-          - trustedTesters
 
 permissions:
   contents: read
@@ -52,30 +55,67 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: chrome-web-store
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Build and package extension
-        run: pnpm package
-      - name: Upload and publish to Chrome Web Store
+
+      - name: Download verified GitHub Release ZIP
+        if: ${{ inputs.download_url != '' }}
         env:
+          DOWNLOAD_URL: ${{ inputs.download_url }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          curl -fsSL --retry 3 --retry-delay 3 "$DOWNLOAD_URL" -o release/google-ai-hub-chrome.zip
+          ACTUAL_SHA256="$(sha256sum release/google-ai-hub-chrome.zip | awk '{print $1}')"
+          if [ -n "$EXPECTED_SHA256" ] && [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::下载的 Release ZIP SHA-256 不匹配（期望 $EXPECTED_SHA256，实际 $ACTUAL_SHA256）"
+            exit 1
+          fi
+          echo "已复用 GitHub Release 产物（sha256=$ACTUAL_SHA256）"
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        if: ${{ inputs.download_url == '' }}
+      - name: Install dependencies (manual dispatch build)
+        if: ${{ inputs.download_url == '' }}
+        run: pnpm install --frozen-lockfile
+      - name: Build and package extension (manual dispatch build)
+        if: ${{ inputs.download_url == '' }}
+        run: pnpm package
+
+      - name: Upload and publish to Chrome Web Store (API v2)
+        env:
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
           CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
           CWS_PUBLISH_MODE: ${{ inputs.publish_mode || 'publish' }}
+          CWS_EXPECTED_VERSION: ${{ inputs.expected_version }}
+          CWS_EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+          ALLOW_MISSING: ${{ inputs.allow_missing_secrets }}
+          TARGET_REF: ${{ inputs.ref || github.ref_name }}
         run: |
+          set -euo pipefail
           ARGS=(--zip release/google-ai-hub-chrome.zip --mode "$CWS_PUBLISH_MODE")
-          if [ "${{ inputs.allow_missing_secrets }}" = "true" ]; then
+          EXPECTED_VER="$CWS_EXPECTED_VERSION"
+          if [ -z "$EXPECTED_VER" ] && [[ "$TARGET_REF" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            EXPECTED_VER="${BASH_REMATCH[1]}"
+          fi
+          if [ -n "$EXPECTED_VER" ]; then
+            ARGS+=(--expected-version "$EXPECTED_VER")
+          fi
+          if [ -n "$CWS_EXPECTED_SHA256" ]; then
+            ARGS+=(--expected-sha256 "$CWS_EXPECTED_SHA256")
+          fi
+          if [ "$ALLOW_MISSING" = "true" ]; then
             ARGS+=(--allow-missing-secrets)
           fi
           node scripts/publish-cws.mjs "${ARGS[@]}"

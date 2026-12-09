@@ -33,7 +33,7 @@
 
 1. 从版本清单的 macos.releaseUrl 找到对应 Release，下载其 google-ai-hub-macos.dmg。macos.downloadUrl 指向供应用内更新的 ZIP。
 2. 打开 DMG，把 Google AI Hub 拖到「应用程序」，再从那里启动。若系统要求确认打开，请把操作交给用户。App 入口在屏幕右上方菜单栏。
-3. **商店版扩展免配置绑定**：若 Chrome 使用的是应用商店正式版（`pcikojpobkohmeahagbdimhofmcddbbg`），macOS 菜单栏 App 首次启动即会自动完成本地桥接绑定（也可在 App 的「绑定 Chrome」页一键绑定）。若使用本地解压/开发版扩展，在正在使用的 Chrome 扩展中打开「设置与备份 → 桌面共享 → 绑定到 Mac」，在 App 弹窗确认即可切换绑定。同一 macOS 用户的本地桥接一次绑定一个扩展 ID。
+3. **商店版扩展免配置绑定（桌面共享目前仅支持 Google Chrome）**：扩展本身可在 Chrome / Edge / Arc / Brave 独立使用；若在 **Google Chrome** 中安装应用商店正式版（`pcikojpobkohmeahagbdimhofmcddbbg`），macOS 菜单栏 App 首次启动即会自动完成本地桥接绑定（也可在 App 的「绑定 Chrome」页一键绑定）。若使用本地解压/开发版扩展，在正在使用的 Chrome 扩展中打开「设置与备份 → 桌面共享 → 绑定到 Mac」，在 App 弹窗确认即可切换绑定。同一 macOS 用户的本地桥接一次绑定一个扩展 ID。
 4. 回到 Chrome 扩展，首次开启「桌面共享」时由用户确认可选权限；已开启则点击「发布快照」。如果显示旧配置占用，由用户确认后选择「设为当前唯一发布配置」。检查连接状态和桌面看板更新时间。
 
 旧版或本地解压版扩展也可以复制扩展 ID，粘贴到 App 的「绑定 Chrome」页面手动注册。已有其他绑定时先移除，或直接点击「切换为 Chrome 应用商店正式版」。移除会停止发布新快照，桌面看板仍可显示上次保存的用量。

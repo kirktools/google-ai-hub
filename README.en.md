@@ -95,7 +95,7 @@ Please install Google AI Hub following https://kirktools.github.io/google-ai-hub
 
 ### Optional Desktop Companions
 
-Both companions read local **Antigravity** usage directly via `agy usage --json` (with Chrome snapshot fallback) and can merge all 7 platforms via opt-in local desktop sharing. With the Chrome Web Store extension (`pcikojpobkohmeahagbdimhofmcddbbg`), the macOS Menu Bar App binds automatically on launch (and AGY offers one-click binding); unpacked developer builds remain supported via custom ID binding:
+Both companions read local **Antigravity** usage directly via `agy usage --json` (with Chrome snapshot fallback) and can merge all 7 platforms via opt-in local desktop sharing (**Desktop Sharing / Native Messaging currently supports Google Chrome only**, while the standalone extension works on Chrome / Edge / Arc / Brave). With the Chrome Web Store extension (`pcikojpobkohmeahagbdimhofmcddbbg`), the macOS Menu Bar App binds automatically on launch (and AGY offers one-click binding); unpacked developer builds remain supported via custom ID binding:
 
 | macOS Menu Bar App | Antigravity (AGY) Plugin |
 | :---: | :---: |

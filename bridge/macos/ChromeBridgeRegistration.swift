@@ -7,6 +7,7 @@ enum ChromeBridgeBinding {
     private static let chromeDirectory = "Google/Chrome"
     private static let hostDirectory = "GoogleAIHub/bin"
     private static let hostFilename = "google-ai-hub-host"
+    private static let optOutFilename = ".chrome-binding-optout"
 
     private struct HostManifest: Decodable {
         let name: String
@@ -117,6 +118,7 @@ enum ChromeBridgeBinding {
         guard Darwin.rename(staged.path, registration.path) == 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
+        try? fm.removeItem(at: binDir.appendingPathComponent(optOutFilename))
     }
 
     static func register(
@@ -132,18 +134,25 @@ enum ChromeBridgeBinding {
                 throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "绑定已变化，请核对当前扩展 ID 后重试。"])
             }
 
-            if hasInstalledHost(in: appSupport) && expectedID == id { return }
+            if hasInstalledHost(in: appSupport) && expectedID == id {
+                try? FileManager.default.removeItem(at: binDir.appendingPathComponent(optOutFilename))
+                return
+            }
             try writeBindingLocked(id, appSupport: appSupport, bundledHost: bundledHost)
         }
     }
 
-    /// 尚未绑定任何扩展时自动登记 Chrome 应用商店正式版；若已登记商店版但桥接程序缺失则自动修复。
-    /// 已绑定自定义/开发版扩展 ID 时保持原样，不覆盖开发者配置。
+    /// 尚未绑定任何扩展（且用户未主动移除绑定）时自动登记 Chrome 应用商店正式版；
+    /// 若已登记商店版但桥接程序缺失则自动修复。已绑定自定义/开发版扩展 ID 时保持原样。
     @discardableResult
     static func ensureOfficialStoreBinding(appSupport: URL, bundledHost: URL) throws -> Bool {
         let binDir = appSupport.appendingPathComponent(hostDirectory, isDirectory: true)
         var changed = false
         try withBindingLock(in: binDir) {
+            let optOut = binDir.appendingPathComponent(optOutFilename)
+            if FileManager.default.fileExists(atPath: optOut.path) {
+                return
+            }
             let current = registeredID(appSupport: appSupport)
             if current == nil || (current == officialStoreExtensionID && !hasInstalledHost(in: appSupport)) {
                 try writeBindingLocked(officialStoreExtensionID, appSupport: appSupport, bundledHost: bundledHost)
@@ -154,6 +163,7 @@ enum ChromeBridgeBinding {
     }
 
     static func remove(_ expectedID: String, appSupport: URL) throws {
+        let fm = FileManager.default
         let chrome = appSupport.appendingPathComponent(chromeDirectory)
         let bin = appSupport.appendingPathComponent(hostDirectory, isDirectory: true)
         let host = bin.appendingPathComponent(hostFilename)
@@ -161,7 +171,15 @@ enum ChromeBridgeBinding {
             guard registeredID(in: chrome, hostURL: host) == expectedID else {
                 throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "绑定已变化，请核对当前扩展 ID 后重试。"])
             }
-            try FileManager.default.removeItem(at: registrationURL(in: chrome))
+            try fm.removeItem(at: registrationURL(in: chrome))
+            let optOut = bin.appendingPathComponent(optOutFilename)
+            let staged = bin.appendingPathComponent(".optout-\(UUID().uuidString)")
+            defer { try? fm.removeItem(at: staged) }
+            try Data("1\n".utf8).write(to: staged, options: .withoutOverwriting)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
+            guard Darwin.rename(staged.path, optOut.path) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
         }
     }
 

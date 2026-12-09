@@ -103,7 +103,7 @@ Chrome 扩展负责采集 Google One、AI Studio / Cloud 赠金、Flow、Colab�
 | 驻留系统菜单栏，随时查看额度与 AGY 呼吸提示 | 全页（`global`）与对话侧边栏（`aux_pane`）双形态 |
 | [下载 DMG](https://kirktools.github.io/google-ai-hub/#desktop-macos) · [macOS 安装说明](desktop/macos/README.md) | `agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin` · [AGY 安装说明](agy-plugin/README.md) |
 
-**桌面共享绑定**：使用 Chrome 应用商店正式版（`pcikojpobkohmeahagbdimhofmcddbbg`）时，macOS 菜单栏 App 启动后即**自动完成本地桥接绑定**（AGY 看板也可点「连接 Chrome」一键绑定商店版），无需复制粘贴扩展 ID，直接在 Chrome 扩展开启「桌面共享」即可。若使用本地解压/开发版扩展，在当前扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」确认切换即可。
+**桌面共享绑定（目前仅支持 Google Chrome）**：扩展本身支持 Chrome / Edge / Arc / Brave；如需启用本地桌面共享桥接，请使用 **Google Chrome**。使用 Chrome 应用商店正式版（`pcikojpobkohmeahagbdimhofmcddbbg`）时，macOS 菜单栏 App 启动后即**自动完成本地桥接绑定**（AGY 看板也可点「连接 Chrome」一键绑定商店版），无需复制粘贴扩展 ID，直接在 Chrome 扩展开启「桌面共享」即可。若使用本地解压/开发版扩展，在当前扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」确认切换即可。
 
 ### 从源码构建（开发者）
 

@@ -31,7 +31,9 @@ open "desktop/macos/build/Google AI Hub.app"
 
 ## 绑定 Chrome 扩展
 
-### Chrome 应用商店正式版（默认免配置）
+### Chrome 应用商店正式版（默认免配置，目前仅支持 Google Chrome）
+
+> 注：原生消息宿主清单写入 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`，因此桌面共享目前仅支持 **Google Chrome**（扩展本身仍可独立安装于 Edge / Arc / Brave）。
 
 使用 [Chrome 应用商店正式版](https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg)（固定扩展 ID：`pcikojpobkohmeahagbdimhofmcddbbg`）时：
 1. 首次启动 macOS 菜单栏 App 即会**自动完成本地桥接绑定**（无需复制粘贴扩展 ID；若曾手动移除绑定，可在「绑定 Chrome」页点击「一键绑定 Chrome 应用商店版」）。
