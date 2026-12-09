@@ -141,10 +141,69 @@ No — all quota snapshots and preferences are read locally and stored exclusive
 
 ## Distribution & Developer Info
 
-- **Visibility**: Public (recommended: check **"Defer publishing"** / manual publish after review so you can align docs, website, and macOS companion Extension ID before going live)
+- **Extension ID**: `pcikojpobkohmeahagbdimhofmcddbbg`
+- **Store Listing URL**: `https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg`
+- **Visibility**: Public
 - **Regions**: All regions
 - **Homepage URL**: `https://kirktools.github.io/google-ai-hub/`
 - **Support URL**: `https://github.com/kirktools/google-ai-hub/issues`
+
+---
+
+## Automated Publishing via GitHub Actions (Chrome Web Store API v2)
+
+推送 `v*.*.*` 标签触发 `.github/workflows/release.yml` 时，除自动创建 GitHub Release 与部署官网外，还会复用**同一份已验证 SHA-256 的 GitHub Release ZIP** 调用 `.github/workflows/publish-cws.yml`（内部执行 `scripts/publish-cws.mjs`），通过 **Chrome Web Store API v2**（`:upload` → 异步时轮询 `:fetchStatus` → `:publish`）自动上传并提交商店发布；同时支持在 GitHub Actions 页面手动运行 **Publish to Chrome Web Store**（支持选择 `publish` / `staged` / `draft` 模式）。
+
+> 若尚未配置下方 Environment Secrets，`release.yml` 会自动跳过商店发布步骤并输出提示，不会阻塞 GitHub Release 与官网部署。
+
+### 1. 创建受保护环境并配置 Environment Secrets
+
+为防止任意分支误触发商店发布，工作流绑定了 `environment: chrome-web-store`。请在 GitHub 仓库 **Settings → Environments → New environment** 创建 `chrome-web-store`：
+- 建议开启 **Required reviewers**（审批人）并将 **Deployment branches and tags** 限制为仅允许 `v*.*.*` 标签（或受保护分支）。
+- 在该 Environment 下添加以下 **Environment Secrets**：
+
+| Secret 名称 | 是否必填 | 说明 |
+|---|---|---|
+| `CHROME_PUBLISHER_ID` | 必填 | Chrome Web Store 开发者后台 **Account** 页显示的 Publisher ID（UUID） |
+| `CHROME_CLIENT_ID` | 必填 | Google Cloud OAuth 2.0 Client ID（桌面应用类型） |
+| `CHROME_CLIENT_SECRET` | 必填 | Google Cloud OAuth 2.0 Client Secret |
+| `CHROME_REFRESH_TOKEN` | 必填 | 授权 `https://www.googleapis.com/auth/chromewebstore` 作用域后获取的长期 Refresh Token |
+| `CHROME_EXTENSION_ID` | 可选 | 默认为 `pcikojpobkohmeahagbdimhofmcddbbg`，一般无需配置 |
+
+### 2. 获取 OAuth2 Refresh Token（首次一次性配置）
+
+1. 在 [Google Cloud Console](https://console.cloud.google.com/) 启用 **Chrome Web Store API**。
+2. 在 **OAuth 同意屏幕** 配置应用（测试模式下将你的开发者 Google 账号加入 Test users；建议发布为 Production 避免测试模式 Refresh Token 7 天过期）。
+3. 在 **凭据 → 创建凭据 → OAuth 客户端 ID** 选择「桌面应用（Desktop app）」，记录 `CHROME_CLIENT_ID` 和 `CHROME_CLIENT_SECRET`。
+4. 在浏览器打开授权链接（替换 `<CLIENT_ID>`，统一使用 loopback `http://localhost`）：
+   ```text
+   https://accounts.google.com/o/oauth2/auth?response_type=code&scope=https://www.googleapis.com/auth/chromewebstore&client_id=<CLIENT_ID>&redirect_uri=http://localhost&access_type=offline&prompt=consent
+   ```
+   完成授权后浏览器会跳转到 `http://localhost/?code=<AUTH_CODE>&scope=...`（页面无法连接属正常现象），从地址栏复制 `code=` 后的参数值。
+5. 用拿到的 `<AUTH_CODE>` 换取 `refresh_token`（与第 4 步保持相同的 `redirect_uri=http://localhost`）：
+   ```bash
+   curl -X POST https://oauth2.googleapis.com/token \
+     -d "client_id=<CLIENT_ID>" \
+     -d "client_secret=<CLIENT_SECRET>" \
+     -d "code=<AUTH_CODE>" \
+     -d "grant_type=authorization_code" \
+     -d "redirect_uri=http://localhost"
+   ```
+6. 将返回的 `refresh_token` 与开发者后台的 `CHROME_PUBLISHER_ID` 一起填入 `chrome-web-store` 环境的 Secrets。
+
+### 3. 本地预演与手动发布命令
+
+```bash
+# 本地构建并预演（校验 ZIP SHA-256、manifest.json 版本与配置，不调用远程 API）
+pnpm package
+pnpm publish:cws -- --dry-run
+
+# 仅上传草稿（需设置 CHROME_PUBLISHER_ID / CHROME_CLIENT_ID / CHROME_CLIENT_SECRET / CHROME_REFRESH_TOKEN）
+pnpm publish:cws -- --mode draft
+
+# 提交审核但审核通过后暂存（STAGED_PUBLISH）
+pnpm publish:cws -- --mode staged
+```
 
 ---
 
@@ -152,4 +211,4 @@ No — all quota snapshots and preferences are read locally and stored exclusive
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.1.0 | 2026-12-09 | Initial Chrome Web Store submission: renamed to Quota Hub for Google AI, shortened EN description to 125 chars, auto-disabled GitHub manual update prompt on CWS builds, added bilingual privacy policy and 1280×800 store assets. | Draft |
+| 1.1.0 | 2026-12-09 | Initial Chrome Web Store submission (`pcikojpobkohmeahagbdimhofmcddbbg`): renamed to Quota Hub for Google AI, shortened EN description to 125 chars, auto-disabled GitHub manual update prompt on CWS builds, added bilingual privacy policy, 1280×800 store assets, desktop auto-binding, and GitHub Actions CWS API v2 auto-publish workflow. | Pending review |

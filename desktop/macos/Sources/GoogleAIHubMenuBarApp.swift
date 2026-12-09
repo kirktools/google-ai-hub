@@ -575,8 +575,8 @@ struct MenuBarContentView: View {
                     .font(.system(size: 13, weight: .semibold))
                 Text(
                     L10n.t(
-                        "在 Chrome 扩展的「桌面共享」里点「绑定到 Mac」，在 App 确认后回到 Chrome 开启共享。共享已开启时，点击「发布快照」。",
-                        "Click \"Bind to Mac\" in the Chrome extension (Settings → Desktop Sharing), confirm here, then enable sharing or click \"Publish Snapshot\"."
+                        "Chrome 应用商店正式版已默认自动绑定：直接打开 Chrome 扩展的「设置 → 桌面共享」开启开关即可。若使用本地解压版，可点击下方「绑定 Chrome 扩展」。",
+                        "Official Chrome Web Store extension is bound automatically: just enable Settings → Desktop Sharing in Chrome. For unpacked builds, click \"Bind Chrome Extension\" below."
                     )
                 )
                     .font(.system(size: 11))
@@ -741,19 +741,78 @@ struct MenuBarContentView: View {
                 .font(.system(size: 13, weight: .semibold))
 
             if let id = registeredChromeExtensionID {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("已注册扩展 ID")
-                        .font(.system(size: 11, weight: .semibold))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(L10n.t("已注册扩展 ID", "Registered Extension ID"))
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(
+                            ChromeBridgeBinding.isOfficialStoreID(id)
+                                ? L10n.t("Chrome 应用商店正式版", "Chrome Web Store")
+                                : L10n.t("自定义 / 本地解压版", "Custom / Unpacked")
+                        )
+                            .font(.system(size: 10, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                ChromeBridgeBinding.isOfficialStoreID(id)
+                                    ? Color.green.opacity(0.14)
+                                    : Color.secondary.opacity(0.14)
+                            )
+                            .foregroundStyle(ChromeBridgeBinding.isOfficialStoreID(id) ? Color.green : Color.secondary)
+                            .clipShape(Capsule())
+                    }
                     Text(id)
                         .font(.system(size: 11, design: .monospaced))
                         .textSelection(.enabled)
+                    if ChromeBridgeBinding.isOfficialStoreID(id) {
+                        Text(
+                            L10n.t(
+                                "已绑定 Chrome 应用商店正式版（仅限 Google Chrome）。回到 Chrome 扩展的「设置 → 桌面共享」开启开关即可同步快照。",
+                                "Bound to the official Chrome Web Store extension (Google Chrome only). Enable Settings → Desktop Sharing in Chrome to sync snapshots."
+                            )
+                        )
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(3)
+                            .padding(.top, 2)
+                    } else {
+                        Button(L10n.t("切换为 Chrome 应用商店正式版", "Switch to Chrome Web Store Build")) {
+                            registerOfficialStoreHost(replacing: id)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .padding(.top, 4)
+                    }
                 }
             } else {
-                Text("从 Chrome 扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」，在 App 确认即完成注册。旧版扩展可复制 ID，在这里手动注册。")
+                Text(
+                    L10n.t(
+                        "推荐使用 Chrome 应用商店正式版（仅限 Google Chrome），点击下方按钮一键绑定，无需复制扩展 ID。",
+                        "Recommended: one-click bind the official Chrome Web Store extension (Google Chrome only), no Extension ID copy needed."
+                    )
+                )
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineSpacing(3)
-                TextField("输入要注册的 Chrome 扩展 ID", text: $extensionIdInput)
+
+                Button(L10n.t("一键绑定 Chrome 应用商店版", "Bind Chrome Web Store Build")) {
+                    registerOfficialStoreHost(replacing: nil)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Divider()
+                    .padding(.vertical, 2)
+
+                Text(
+                    L10n.t(
+                        "开发者 / 本地解压版可输入自定义扩展 ID，或在扩展「桌面共享」点「绑定到 Mac」：",
+                        "Developers / unpacked builds: enter a custom Extension ID or click \"Bind to Mac\" in the extension:"
+                    )
+                )
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(3)
+                TextField(L10n.t("输入要注册的自定义 Chrome 扩展 ID", "Enter custom Chrome Extension ID"), text: $extensionIdInput)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 11, design: .monospaced))
             }
@@ -765,7 +824,7 @@ struct MenuBarContentView: View {
             }
 
             HStack {
-                Button("返回看板") {
+                Button(L10n.t("返回看板", "Dashboard")) {
                     showBridgeSetup = false
                 }
                 .buttonStyle(.bordered)
@@ -773,16 +832,17 @@ struct MenuBarContentView: View {
                 Spacer()
 
                 if let id = registeredChromeExtensionID {
-                    Button("移除绑定", role: .destructive) {
+                    Button(L10n.t("移除绑定", "Remove Binding"), role: .destructive) {
                         extensionIDToRemove = id
                         showRemoveBindingConfirmation = true
                     }
                     .buttonStyle(.bordered)
                 } else {
-                    Button("注册本地桥接") {
+                    Button(L10n.t("注册自定义 ID", "Register Custom ID")) {
                         registerNativeHost()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
+                    .disabled(extensionIdInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
 
@@ -852,6 +912,20 @@ struct MenuBarContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    private func registerOfficialStoreHost(replacing previousID: String?) {
+        do {
+            try ChromeBridgeBinding.register(ChromeBridgeBinding.officialStoreExtensionID, replacing: previousID)
+            setupIsError = false
+            setupStatusMessage = L10n.t(
+                "已绑定 Chrome 应用商店正式版。回到 Chrome 扩展开启「桌面共享」，已开启时点击「发布快照」。",
+                "Bound to the official Chrome Web Store extension. Enable Desktop Sharing in Chrome, or click \"Publish Snapshot\"."
+            )
+        } catch {
+            setupIsError = true
+            setupStatusMessage = L10n.t("绑定失败：\(error.localizedDescription)", "Binding failed: \(error.localizedDescription)")
+        }
     }
 
     private func registerNativeHost() {

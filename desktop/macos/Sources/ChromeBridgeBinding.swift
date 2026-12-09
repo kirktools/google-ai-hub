@@ -1,8 +1,10 @@
 import AppKit
 import Foundation
+import os
 
 extension ChromeBridgeBinding {
     static let didChange = Notification.Name("GoogleAIHub.chromeBridgeBindingDidChange")
+    private static let logger = Logger(subsystem: "com.kirktools.google-ai-hub", category: "ChromeBridgeBinding")
 
     static func extensionID(from url: URL) -> String? {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -22,6 +24,22 @@ extension ChromeBridgeBinding {
         NotificationCenter.default.post(name: didChange, object: nil)
     }
 
+    @discardableResult
+    static func ensureOfficialStoreBindingIfAllowed() -> Bool {
+        let bundledHost = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/google-ai-hub-host")
+        do {
+            let support = try applicationSupport()
+            let changed = try ensureOfficialStoreBinding(appSupport: support, bundledHost: bundledHost)
+            if changed {
+                NotificationCenter.default.post(name: didChange, object: nil)
+            }
+            return changed
+        } catch {
+            logger.error("Auto-bind official Chrome Web Store extension failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
     static func remove(_ expectedID: String) throws {
         try remove(expectedID, appSupport: applicationSupport())
         NotificationCenter.default.post(name: didChange, object: nil)
@@ -35,6 +53,7 @@ final class ChromeBindingDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MacUpdateInstaller.cleanupCompletedUpdate(at: Bundle.main.bundleURL, arguments: CommandLine.arguments)
+        ChromeBridgeBinding.ensureOfficialStoreBindingIfAllowed()
         statusBarController = StatusBarController()
     }
 

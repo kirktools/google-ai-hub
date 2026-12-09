@@ -86,7 +86,36 @@ enum BindingScenarios {
         precondition(!ChromeBridgeBinding.hasInstalledHost(in: support))
         try ChromeBridgeBinding.register(nextID, replacing: nextID, appSupport: support, bundledHost: firstCopy)
         try ping(host)
-        print("通过：\(scenario)，含复用、卸载、换绑、过期确认、解绑与修复。")
+
+        // 验证官方商店 ID 合法性：已有自定义绑定时不会覆盖。
+        precondition(ChromeBridgeBinding.isValidID(ChromeBridgeBinding.officialStoreExtensionID))
+        let skippedCustom = try ChromeBridgeBinding.ensureOfficialStoreBinding(appSupport: support, bundledHost: firstCopy)
+        precondition(skippedCustom == false)
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == nextID)
+
+        // 模拟从 AGY / App 路径手动移除绑定：写入共用 opt-out 标记后，启动自动绑定不能强行重绑。
+        try ChromeBridgeBinding.remove(nextID, appSupport: support)
+        let skippedAfterManualRemove = try ChromeBridgeBinding.ensureOfficialStoreBinding(appSupport: support, bundledHost: firstCopy)
+        precondition(skippedAfterManualRemove == false)
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == nil)
+
+        // 清除 opt-out 模拟首次全新安装：自动绑定官方商店 ID。
+        let optOut = support.appendingPathComponent("GoogleAIHub/bin/.chrome-binding-optout")
+        try fm.removeItem(at: optOut)
+        let autoBound = try ChromeBridgeBinding.ensureOfficialStoreBinding(appSupport: support, bundledHost: firstCopy)
+        precondition(autoBound == true)
+        precondition(ChromeBridgeBinding.registeredID(appSupport: support) == ChromeBridgeBinding.officialStoreExtensionID)
+        precondition(ChromeBridgeBinding.isOfficialStoreID(ChromeBridgeBinding.registeredID(appSupport: support)))
+
+        // 已绑定商店 ID 但 host 被删除时，ensureOfficialStoreBinding 应返回 true 并恢复 host。
+        try fm.removeItem(at: host)
+        precondition(!ChromeBridgeBinding.hasInstalledHost(in: support))
+        let repaired = try ChromeBridgeBinding.ensureOfficialStoreBinding(appSupport: support, bundledHost: firstCopy)
+        precondition(repaired == true)
+        precondition(ChromeBridgeBinding.hasInstalledHost(in: support))
+        try ping(host)
+
+        print("通过：\(scenario)，含复用、卸载、换绑、过期确认、解绑禁重绑、修复与商店版自动绑定。")
     }
 
     private static func inode(of host: URL) throws -> NSNumber? {

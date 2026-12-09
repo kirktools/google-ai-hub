@@ -9,7 +9,10 @@ enum ChromeBridgeSetup {
         var status: [String: Any] = [
             "state": id == nil ? "unbound" : ChromeBridgeBinding.hasInstalledHost(in: support) ? "registered" : "repair",
         ]
-        if let id { status["extensionId"] = id }
+        if let id {
+            status["extensionId"] = id
+            status["isOfficialStore"] = ChromeBridgeBinding.isOfficialStoreID(id)
+        }
         return status
     }
 
@@ -22,9 +25,10 @@ enum ChromeBridgeSetup {
         app.activate(ignoringOtherApps: true)
 
         if let previousID {
+            let edition = ChromeBridgeBinding.isOfficialStoreID(previousID) ? "Chrome 应用商店正式版" : "自定义 / 本地解压版"
             let actions = NSAlert()
             actions.messageText = "管理 Google AI Hub 的 Chrome 绑定"
-            actions.informativeText = "当前扩展 ID：\(previousID)\n这份绑定由 AGY 和菜单栏 App 共用。"
+            actions.informativeText = "当前绑定：\(edition)\n扩展 ID：\(previousID)\n这份绑定由 AGY 和菜单栏 App 共用。"
             addCancel(to: actions)
             actions.addButton(withTitle: "更换或修复")
             actions.addButton(withTitle: "移除绑定")
@@ -47,8 +51,30 @@ enum ChromeBridgeSetup {
             }
         }
 
+        let modePrompt = NSAlert()
+        modePrompt.messageText = "连接 Google AI Hub Chrome 扩展"
+        modePrompt.informativeText =
+            "推荐使用 Chrome 应用商店正式版（ID：\(ChromeBridgeBinding.officialStoreExtensionID)），无需复制粘贴即可一键绑定；若使用本地解压/开发版，请选择「自定义扩展 ID」。"
+        addCancel(to: modePrompt)
+        modePrompt.addButton(withTitle: "一键绑定商店版")
+        modePrompt.addButton(withTitle: "自定义扩展 ID")
+        switch modePrompt.runModal() {
+        case .alertSecondButtonReturn:
+            try ChromeBridgeBinding.register(
+                ChromeBridgeBinding.officialStoreExtensionID,
+                replacing: previousID,
+                appSupport: support,
+                bundledHost: bundledHost
+            )
+            return
+        case .alertThirdButtonReturn:
+            break
+        default:
+            return
+        }
+
         let entry = NSAlert()
-        entry.messageText = "连接 Google AI Hub Chrome 扩展"
+        entry.messageText = "输入自定义 Chrome 扩展 ID"
         entry.informativeText = "在 Chrome 扩展的「设置与备份 → 桌面共享」点「复制扩展 ID」，再点下方的粘贴按钮或按 ⌘V。"
         let input = ChromeExtensionIDInput()
         entry.accessoryView = input.view

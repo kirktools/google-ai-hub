@@ -59,10 +59,16 @@ export interface UpdateCheckResult {
   dismissed: boolean;
 }
 
+export const CHROME_WEB_STORE_EXTENSION_ID = 'pcikojpobkohmeahagbdimhofmcddbbg';
+export const CHROME_WEB_STORE_URL = `https://chromewebstore.google.com/detail/${CHROME_WEB_STORE_EXTENSION_ID}`;
+
 export function isChromeWebStoreBuild(): boolean {
   try {
     const updateUrl = chrome.runtime.getManifest().update_url;
-    return typeof updateUrl === 'string' && updateUrl.includes('clients2.google.com');
+    if (typeof updateUrl === 'string' && updateUrl.includes('clients2.google.com')) {
+      return true;
+    }
+    return chrome.runtime.id === CHROME_WEB_STORE_EXTENSION_ID;
   } catch {
     return false;
   }

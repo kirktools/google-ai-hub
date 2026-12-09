@@ -20,9 +20,9 @@ Chrome 扩展可以独立使用。启用「桌面共享」并注册本地桥接�
 
 ### 常见问题
 
-- **为什么桌面看板是空的？** 先确认 Chrome 已同步且「桌面共享」显示已连接。只用 AGY 时，可在 AGY 看板点「连接 Chrome」，在 macOS 弹窗粘贴并确认当前 Chrome 扩展 ID。使用菜单栏 App 时，从正在使用的 Chrome 扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」，在 macOS App 中确认即完成桥接注册。回到同一个扩展开启共享，或在已开启时点击「发布快照」。本地桥接一次绑定一个扩展 ID，AGY 直接读取同一份快照。旧版扩展的手动绑定步骤见安装指南。
+- **为什么桌面看板是空的？** 先确认 Google Chrome 已同步且「桌面共享」显示已连接（注：桌面共享本地桥接目前仅支持 Google Chrome，暂不支持 Edge / Arc / Brave）。若使用 Chrome 应用商店正式版（ID：`pcikojpobkohmeahagbdimhofmcddbbg`），macOS 菜单栏 App 首次启动即会自动绑定，AGY 看板点「连接 Chrome」也可一键绑定商店版，随后在 Chrome 扩展开启「桌面共享」（已开启时点「发布快照」）即可。若使用本地解压版，可在扩展打开「设置与备份 → 桌面共享 → 绑定到 Mac」或在 AGY 弹窗中选择「自定义扩展 ID」。本地桥接一次绑定一个扩展 ID，AGY 与菜单栏 App 共用同一份快照。
 - **为什么桌面看板还是旧额度？** 查看快照更新时间。在 Chrome 扩展刷新用量，再回桌面看板读快照。
-- **在哪里查版本？** 用 `versions.json` 查询各端当前已发布版本。GitHub 仓库的通用 Latest 下载入口用于 Chrome，macOS App 和 AGY 有各自的 Release。
+- **在哪里查版本？** 用 `versions.json` 查询各端当前已发布版本。Chrome 商店版由 Chrome 自动更新；GitHub 仓库的通用 Latest 下载入口用于 Chrome 离线包，macOS App 和 AGY 有各自的 Release。
 
 ## 项目介绍
 
@@ -32,9 +32,10 @@ Chrome 扩展可以独立使用。启用「桌面共享」并注册本地桥接�
 
 ## 安装和下载
 
+- [Chrome 应用商店（推荐）](https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg)：一键安装 Chrome 扩展并自动更新，官方固定 ID `pcikojpobkohmeahagbdimhofmcddbbg`。
 - [三端安装指南](install.md)：按用户选择安装 Chrome、macOS 或 AGY，包含权限确认、首次绑定和验收步骤。
 - [发布版本清单](versions.json)：各端独立的最新已发布版本与对应附件。
-- [Chrome 扩展 ZIP](https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip)：解压后在 Chrome 扩展管理页加载。
+- [Chrome 扩展离线 ZIP](https://github.com/kirktools/google-ai-hub/releases/latest/download/google-ai-hub-chrome.zip)：备用离线包，解压后在 Chrome 扩展管理页加载。
 - [macOS App 说明](https://raw.githubusercontent.com/kirktools/google-ai-hub/master/desktop/macos/README.md)：菜单栏 App、桥接和应用内更新。
 - [AGY 插件说明](https://raw.githubusercontent.com/kirktools/google-ai-hub/master/agy-plugin/README.md)：Antigravity App 的全页和侧边栏看板。
 - [在官网复制 AGY 安装指令](https://kirktools.github.io/google-ai-hub/#agy-ai-install)：可复制提示词，协助核验包、安装 AGY 和检查真实快照。

@@ -20,18 +20,21 @@ chmod 700 "${APP_SUPPORT_DIR}"
 cp "${PREBUILT_BIN}" "${HOST_BIN}"
 chmod 755 "${HOST_BIN}"
 
-# 2. 获取并确认 Chrome 扩展 ID（32 位小写 a-p 字符）
+# 2. 获取并确认 Chrome 扩展 ID（32 位小写 a-p 字符，默认使用 Chrome 应用商店正式版）
+OFFICIAL_EXT_ID="pcikojpobkohmeahagbdimhofmcddbbg"
 EXT_ID="${1:-}"
 if [[ -z "${EXT_ID}" ]]; then
   echo ""
-  echo "请在 Chrome 中打开 Google AI Hub 扩展 -> 设置 -> 点击「复制扩展 ID」，然后粘贴到下方："
-  read -r -p "Chrome 扩展 ID: " EXT_ID
+  echo "直接回车将默认绑定 Chrome 应用商店正式版（${OFFICIAL_EXT_ID}）；"
+  echo "若使用本地解压/开发版，请在 Chrome 扩展「设置 → 桌面共享」复制扩展 ID 并粘贴到下方："
+  read -r -p "Chrome 扩展 ID [${OFFICIAL_EXT_ID}]: " EXT_ID
+  EXT_ID="${EXT_ID:-${OFFICIAL_EXT_ID}}"
 fi
 
 EXT_ID="$(echo "${EXT_ID}" | tr -d '[:space:]')"
 if [[ ! "${EXT_ID}" =~ ^[a-p]{32}$ ]]; then
   echo "❌ 无效的 Chrome 扩展 ID：${EXT_ID}"
-  echo "   扩展 ID 应为 32 位小写字母（a-p），例如：abcdefghijklmnopabcdefghijklmnop"
+  echo "   扩展 ID 应为 32 位小写字母（a-p），例如：${OFFICIAL_EXT_ID}"
   exit 1
 fi
 
@@ -60,6 +63,7 @@ cat > "${MANIFEST_PATH}" <<EOF
 EOF
 
 chmod 600 "${MANIFEST_PATH}"
+rm -f "${BIN_DIR}/.chrome-binding-optout"
 
 echo ""
 echo "✅ 注册完成！现在可以回到 Chrome 扩展的「设置 -> 桌面共享」开启开关并点击「检测连接」。"

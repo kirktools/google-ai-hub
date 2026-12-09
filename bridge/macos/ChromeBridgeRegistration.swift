@@ -3,9 +3,11 @@ import Foundation
 
 enum ChromeBridgeBinding {
     static let hostName = "com.kirktools.google_ai_hub"
+    static let officialStoreExtensionID = "pcikojpobkohmeahagbdimhofmcddbbg"
     private static let chromeDirectory = "Google/Chrome"
     private static let hostDirectory = "GoogleAIHub/bin"
     private static let hostFilename = "google-ai-hub-host"
+    private static let optOutFilename = ".chrome-binding-optout"
 
     private struct HostManifest: Decodable {
         let name: String
@@ -16,6 +18,10 @@ enum ChromeBridgeBinding {
 
     static func isValidID(_ value: String) -> Bool {
         value.utf8.count == 32 && value.utf8.allSatisfy { (97...112).contains($0) }
+    }
+
+    static func isOfficialStoreID(_ value: String?) -> Bool {
+        value == officialStoreExtensionID
     }
 
     static func registeredID(in chromeDirectory: URL, hostURL: URL) -> String? {
@@ -72,6 +78,49 @@ enum ChromeBridgeBinding {
         try operation()
     }
 
+    private static func writeBindingLocked(
+        _ id: String, appSupport: URL, bundledHost: URL
+    ) throws {
+        let fm = FileManager.default
+        let binDir = appSupport.appendingPathComponent(hostDirectory, isDirectory: true)
+        let host = binDir.appendingPathComponent(hostFilename)
+        let registration = registrationURL(in: appSupport.appendingPathComponent(chromeDirectory))
+        let registrationDir = registration.deletingLastPathComponent()
+
+        let hasHost = hasInstalledHost(in: appSupport)
+        try fm.createDirectory(at: registrationDir, withIntermediateDirectories: true)
+
+        if !hasHost {
+            guard fm.isExecutableFile(atPath: bundledHost.path) else {
+                throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "未找到随应用提供的桥接程序，请重新安装。"])
+            }
+            let staged = binDir.appendingPathComponent(".bridge-\(UUID().uuidString)")
+            defer { try? fm.removeItem(at: staged) }
+            try fm.copyItem(at: bundledHost, to: staged)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: staged.path)
+            guard Darwin.rename(staged.path, host.path) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+        }
+
+        let manifest: [String: Any] = [
+            "name": hostName,
+            "description": "Google AI Hub local read-only desktop snapshot bridge",
+            "path": host.path,
+            "type": "stdio",
+            "allowed_origins": ["chrome-extension://\(id)/"]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+        let staged = registrationDir.appendingPathComponent(".\(hostName)-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: staged) }
+        try data.write(to: staged, options: .withoutOverwriting)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
+        guard Darwin.rename(staged.path, registration.path) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        try? fm.removeItem(at: binDir.appendingPathComponent(optOutFilename))
+    }
+
     static func register(
         _ id: String, replacing expectedID: String?, appSupport: URL, bundledHost: URL
     ) throws {
@@ -79,52 +128,42 @@ enum ChromeBridgeBinding {
             throw CocoaError(.fileWriteInvalidFileName)
         }
 
-        let fm = FileManager.default
         let binDir = appSupport.appendingPathComponent(hostDirectory, isDirectory: true)
-        let host = binDir.appendingPathComponent(hostFilename)
-        let registration = registrationURL(in: appSupport.appendingPathComponent(chromeDirectory))
-        let registrationDir = registration.deletingLastPathComponent()
         try withBindingLock(in: binDir) {
             guard registeredID(appSupport: appSupport) == expectedID else {
                 throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "绑定已变化，请核对当前扩展 ID 后重试。"])
             }
 
-            let hasHost = hasInstalledHost(in: appSupport)
-            if hasHost && expectedID == id { return }
-            try fm.createDirectory(at: registrationDir, withIntermediateDirectories: true)
-
-            if !hasHost {
-                guard fm.isExecutableFile(atPath: bundledHost.path) else {
-                    throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "未找到随应用提供的桥接程序，请重新安装。"])
-                }
-                let staged = binDir.appendingPathComponent(".bridge-\(UUID().uuidString)")
-                defer { try? fm.removeItem(at: staged) }
-                try fm.copyItem(at: bundledHost, to: staged)
-                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: staged.path)
-                guard Darwin.rename(staged.path, host.path) == 0 else {
-                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-                }
+            if hasInstalledHost(in: appSupport) && expectedID == id {
+                try? FileManager.default.removeItem(at: binDir.appendingPathComponent(optOutFilename))
+                return
             }
-
-            let manifest: [String: Any] = [
-                "name": hostName,
-                "description": "Google AI Hub local read-only desktop snapshot bridge",
-                "path": host.path,
-                "type": "stdio",
-                "allowed_origins": ["chrome-extension://\(id)/"]
-            ]
-            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
-            let staged = registrationDir.appendingPathComponent(".\(hostName)-\(UUID().uuidString)")
-            defer { try? fm.removeItem(at: staged) }
-            try data.write(to: staged, options: .withoutOverwriting)
-            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
-            guard Darwin.rename(staged.path, registration.path) == 0 else {
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-            }
+            try writeBindingLocked(id, appSupport: appSupport, bundledHost: bundledHost)
         }
     }
 
+    /// 尚未绑定任何扩展（且用户未主动移除绑定）时自动登记 Chrome 应用商店正式版；
+    /// 若已登记商店版但桥接程序缺失则自动修复。已绑定自定义/开发版扩展 ID 时保持原样。
+    @discardableResult
+    static func ensureOfficialStoreBinding(appSupport: URL, bundledHost: URL) throws -> Bool {
+        let binDir = appSupport.appendingPathComponent(hostDirectory, isDirectory: true)
+        var changed = false
+        try withBindingLock(in: binDir) {
+            let optOut = binDir.appendingPathComponent(optOutFilename)
+            if FileManager.default.fileExists(atPath: optOut.path) {
+                return
+            }
+            let current = registeredID(appSupport: appSupport)
+            if current == nil || (current == officialStoreExtensionID && !hasInstalledHost(in: appSupport)) {
+                try writeBindingLocked(officialStoreExtensionID, appSupport: appSupport, bundledHost: bundledHost)
+                changed = true
+            }
+        }
+        return changed
+    }
+
     static func remove(_ expectedID: String, appSupport: URL) throws {
+        let fm = FileManager.default
         let chrome = appSupport.appendingPathComponent(chromeDirectory)
         let bin = appSupport.appendingPathComponent(hostDirectory, isDirectory: true)
         let host = bin.appendingPathComponent(hostFilename)
@@ -132,7 +171,15 @@ enum ChromeBridgeBinding {
             guard registeredID(in: chrome, hostURL: host) == expectedID else {
                 throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "绑定已变化，请核对当前扩展 ID 后重试。"])
             }
-            try FileManager.default.removeItem(at: registrationURL(in: chrome))
+            try fm.removeItem(at: registrationURL(in: chrome))
+            let optOut = bin.appendingPathComponent(optOutFilename)
+            let staged = bin.appendingPathComponent(".optout-\(UUID().uuidString)")
+            defer { try? fm.removeItem(at: staged) }
+            try Data("1\n".utf8).write(to: staged, options: .withoutOverwriting)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
+            guard Darwin.rename(staged.path, optOut.path) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
         }
     }
 

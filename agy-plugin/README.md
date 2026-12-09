@@ -22,7 +22,7 @@ agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-pl
 - **全页看板**：左侧 **Plugins → Google AI Hub**
 - **侧边栏看板**：打开一条对话，点击右上角 **侧面板（Side panel）→ ＋ → Plugins → Google AI Hub**
 
-> **提示**：开箱即可通过本机 `agy` CLI 查看 Antigravity 实时额度与运行态呼吸提示；若还想在同一看板合并查看其余 6 个 Google AI 平台（Google One / AI Studio / Flow / Colab / Gemini / NotebookLM），安装 Chrome 扩展并通过 macOS 菜单栏 App 完成一次桌面共享绑定即可共用同一份本地快照。
+> **提示**：开箱即可通过本机 `agy` CLI 查看 Antigravity 实时额度与运行态呼吸提示；若还想在同一看板合并查看其余 6 个 Google AI 平台（Google One / AI Studio / Flow / Colab / Gemini / NotebookLM），在 **Google Chrome**（桌面共享目前仅支持 Google Chrome）安装 [Chrome 应用商店版扩展](https://chromewebstore.google.com/detail/pcikojpobkohmeahagbdimhofmcddbbg)后，在 AGY 看板点击「连接 Chrome → 一键绑定商店版」（或启动 macOS 菜单栏 App 自动绑定），并在 Chrome 扩展开启「桌面共享」即可共用同一份本地快照。
 
 ## 安全与边界说明
 1. `open_google_ai_hub` 入口工具仅返回最小状态 `{ ok: true }`，**不会把额度明细写入聊天上下文或模型工具结果**；

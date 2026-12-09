@@ -20,8 +20,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
@@ -72,3 +72,17 @@ jobs:
       manifest_download_url: https://github.com/kirktools/google-ai-hub/releases/download/${{ needs.release.outputs.chrome_tag }}/google-ai-hub-chrome.zip
       manifest_release_url: https://github.com/kirktools/google-ai-hub/releases/tag/${{ needs.release.outputs.chrome_tag }}
       manifest_sha256: ${{ needs.release.outputs.chrome_sha256 }}
+
+  publish-cws:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-cws.yml
+    secrets: inherit
+    with:
+      ref: ${{ github.ref }}
+      download_url: https://github.com/kirktools/google-ai-hub/releases/download/${{ needs.release.outputs.chrome_tag }}/google-ai-hub-chrome.zip
+      expected_sha256: ${{ needs.release.outputs.chrome_sha256 }}
+      expected_version: ${{ needs.release.outputs.chrome_version }}
+      publish_mode: publish
+      allow_missing_secrets: true
