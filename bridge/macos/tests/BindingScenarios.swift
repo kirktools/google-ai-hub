@@ -110,7 +110,7 @@ enum BindingScenarios {
         // 已绑定商店 ID 但 host 被删除时，ensureOfficialStoreBinding 应返回 true 并恢复 host。
         try fm.removeItem(at: host)
         precondition(!ChromeBridgeBinding.hasInstalledHost(in: support))
-        let repaired = try ChromeBridgeBinding.ensureOfficialStoreBinding(appSupport: support, bundledHost: secondCopy)
+        let repaired = try ChromeBridgeBinding.ensureOfficialStoreBinding(appSupport: support, bundledHost: firstCopy)
         precondition(repaired == true)
         precondition(ChromeBridgeBinding.hasInstalledHost(in: support))
         try ping(host)
