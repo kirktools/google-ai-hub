@@ -1,5 +1,16 @@
 import { execFile } from 'node:child_process';
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -46,6 +57,45 @@ function startBackgroundAgyTimer() {
   setInterval(tick, 60 * 1000).unref();
 }
 
+function getInstalledBridgeHostPath() {
+  return join(getDataDir(), 'bin', 'google-ai-hub-host');
+}
+
+/** 若用户之前已注册过本地桥接宿主，插件升级启动时自动将包内新版宿主原子同步过去 */
+function syncBundledNativeHostIfInstalled() {
+  if (process.platform !== 'darwin' || DEFAULT_MOCK) return;
+  const targetHost = getInstalledBridgeHostPath();
+  let tmpPath = '';
+  try {
+    accessSync(BRIDGE_EXECUTABLE, constants.X_OK);
+    if (!lstatSync(BRIDGE_EXECUTABLE).isFile()) return;
+    if (!existsSync(targetHost) || !lstatSync(targetHost).isFile()) return;
+
+    const bundledData = readFileSync(BRIDGE_EXECUTABLE);
+    let existingData = null;
+    try {
+      existingData = readFileSync(targetHost);
+    } catch {
+      // 目标文件不可读时继续原子覆盖修复，与桌面端保持一致
+    }
+    if (existingData && existingData.equals(bundledData)) return;
+
+    tmpPath = join(dirname(targetHost), `google-ai-hub-host.tmp.${process.pid}.${Date.now()}`);
+    writeFileSync(tmpPath, bundledData, { mode: 0o755 });
+    chmodSync(tmpPath, 0o755);
+    renameSync(tmpPath, targetHost);
+  } catch {
+    if (tmpPath) {
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        // 忽略清理失败
+      }
+    }
+  }
+}
+
+syncBundledNativeHostIfInstalled();
 startBackgroundAgyTimer();
 
 const OFFICIAL_CHROME_EXTENSION_ID = 'pcikojpobkohmeahagbdimhofmcddbbg';
@@ -55,7 +105,7 @@ function readChromeBinding() {
 
   const applicationSupport = dirname(getDataDir());
   const hostName = 'com.kirktools.google_ai_hub';
-  const host = join(getDataDir(), 'bin', 'google-ai-hub-host');
+  const host = getInstalledBridgeHostPath();
   const registration = join(applicationSupport, 'Google', 'Chrome', 'NativeMessagingHosts', `${hostName}.json`);
   const unbound = { state: existsSync(BRIDGE_EXECUTABLE) ? 'unbound' : 'missing_host' };
   try {
