@@ -96,7 +96,6 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             popover.performClose(sender)
         } else {
             store.reloadIfChanged()
-            launchAtLogin.refresh()
             if popover.contentViewController == nil {
                 popover.contentViewController = NSHostingController(
                     rootView: MenuBarContentView(store: store, updates: updates, launchAtLogin: launchAtLogin)
@@ -380,12 +379,17 @@ private func renderDualBarMenuIcon(
 }
 
 struct MenuBarContentView: View {
+    private enum ActivePanel {
+        case dashboard
+        case updates
+        case bridgeSetup
+        case settings
+    }
+
     @ObservedObject var store: SnapshotStore
     @ObservedObject var updates: UpdateStore
     @ObservedObject var launchAtLogin: LaunchAtLoginStore
-    @State private var showUpdates = false
-    @State private var showBridgeSetup = false
-    @State private var showSettings = false
+    @State private var activePanel: ActivePanel = .dashboard
     @State private var extensionIdInput = ""
     @State private var registeredChromeExtensionID: String?
     @State private var extensionIDToRemove: String?
@@ -398,13 +402,14 @@ struct MenuBarContentView: View {
             headerView
             Divider()
 
-            if showUpdates {
+            switch activePanel {
+            case .updates:
                 updateView
-            } else if showBridgeSetup {
+            case .bridgeSetup:
                 bridgeSetupView
-            } else if showSettings {
+            case .settings:
                 settingsView
-            } else {
+            case .dashboard:
                 contentBodyView
             }
 
@@ -415,11 +420,28 @@ struct MenuBarContentView: View {
         .onAppear {
             // 每次展开菜单栏面板时按需补读一次，兜底任何文件系统事件遗漏
             store.reloadIfChanged()
-            launchAtLogin.refresh()
         }
         .task {
             await updates.check()
         }
+    }
+
+    @ViewBuilder
+    private func preferenceCard<Content: View>(
+        spacing: CGFloat = 8,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            content()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(NSColor.controlBackgroundColor))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var settingsView: some View {
@@ -427,7 +449,7 @@ struct MenuBarContentView: View {
             Text(L10n.t("偏好设置", "Preferences"))
                 .font(.system(size: 13, weight: .semibold))
 
-            VStack(alignment: .leading, spacing: 8) {
+            preferenceCard(spacing: 8) {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.t("开机自启动", "Launch at Login"))
@@ -471,14 +493,14 @@ struct MenuBarContentView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                } else if let error = launchAtLogin.errorMessage {
-                    Text(error)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                } else {
+                    if let error = launchAtLogin.errorMessage {
+                        Text(error)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
-                if !launchAtLogin.requiresApproval {
                     Button(L10n.t("在系统设置中管理登录项", "Manage in System Settings")) {
                         launchAtLogin.openSystemSettings()
                     }
@@ -487,16 +509,8 @@ struct MenuBarContentView: View {
                     .foregroundStyle(Color.accentColor)
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(NSColor.controlBackgroundColor))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 6) {
+            preferenceCard(spacing: 6) {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.t("优先本机 agy CLI", "Prefer local agy CLI"))
@@ -524,17 +538,9 @@ struct MenuBarContentView: View {
                     .controlSize(.small)
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(NSColor.controlBackgroundColor))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             Button(L10n.t("返回看板", "Dashboard")) {
-                showSettings = false
+                activePanel = .dashboard
             }
             .buttonStyle(.bordered)
 
@@ -543,7 +549,7 @@ struct MenuBarContentView: View {
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
-            launchAtLogin.refresh()
+            launchAtLogin.refresh(clearError: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             launchAtLogin.refresh()
@@ -574,7 +580,7 @@ struct MenuBarContentView: View {
                 }
                 Button("暂不提醒此版本") {
                     updates.dismiss()
-                    showUpdates = false
+                    activePanel = .dashboard
                 }
                 .disabled(updates.isInstalling)
             }
@@ -695,16 +701,11 @@ struct MenuBarContentView: View {
                 )
 
                 Button {
-                    showUpdates = false
-                    showBridgeSetup = false
-                    showSettings.toggle()
-                    if showSettings {
-                        launchAtLogin.refresh()
-                    }
+                    activePanel = (activePanel == .settings) ? .dashboard : .settings
                 } label: {
-                    Image(systemName: showSettings ? "gearshape.fill" : "gearshape")
+                    Image(systemName: activePanel == .settings ? "gearshape.fill" : "gearshape")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(showSettings ? Color.accentColor : Color.primary)
+                        .foregroundStyle(activePanel == .settings ? Color.accentColor : Color.primary)
                 }
                 .buttonStyle(.borderless)
                 .help(L10n.t("偏好设置（开机自启动等）", "Preferences (Launch at Login, etc.)"))
@@ -751,7 +752,7 @@ struct MenuBarContentView: View {
                         .disabled(store.isAgySyncing)
                     }
                     Button(L10n.t("绑定 Chrome 扩展", "Bind Chrome Extension")) {
-                        showBridgeSetup = true
+                        activePanel = .bridgeSetup
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -977,7 +978,7 @@ struct MenuBarContentView: View {
 
             HStack {
                 Button(L10n.t("返回看板", "Dashboard")) {
-                    showBridgeSetup = false
+                    activePanel = .dashboard
                 }
                 .buttonStyle(.bordered)
 
@@ -1024,10 +1025,8 @@ struct MenuBarContentView: View {
     @ViewBuilder
     private var footerView: some View {
         HStack(spacing: 10) {
-            Button(showBridgeSetup ? L10n.t("看板", "Dashboard") : L10n.t("绑定 Chrome", "Bind Chrome")) {
-                showUpdates = false
-                showSettings = false
-                showBridgeSetup.toggle()
+            Button(activePanel == .bridgeSetup ? L10n.t("看板", "Dashboard") : L10n.t("绑定 Chrome", "Bind Chrome")) {
+                activePanel = (activePanel == .bridgeSetup) ? .dashboard : .bridgeSetup
             }
             .buttonStyle(.borderless)
             .font(.system(size: 11))
@@ -1039,16 +1038,14 @@ struct MenuBarContentView: View {
             .font(.system(size: 11))
 
             Button(
-                showUpdates
+                activePanel == .updates
                     ? L10n.t("返回看板", "Dashboard")
                     : updates.shouldNotify
                         ? L10n.t("发现新版本", "Update Available")
                         : L10n.t("检查更新", "Updates")
             ) {
-                showUpdates.toggle()
-                showBridgeSetup = false
-                showSettings = false
-                if showUpdates && !updates.shouldNotify {
+                activePanel = (activePanel == .updates) ? .dashboard : .updates
+                if activePanel == .updates && !updates.shouldNotify {
                     Task { await updates.check(force: true) }
                 }
             }
