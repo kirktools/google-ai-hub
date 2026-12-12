@@ -3,7 +3,7 @@ import AppKit
 import Combine
 import QuartzCore
 
-private enum L10n {
+enum L10n {
     static let isEnglish: Bool = {
         let lang = (Locale.preferredLanguages.first ?? Locale.current.identifier).lowercased()
         return !lang.hasPrefix("zh")
@@ -33,6 +33,7 @@ struct GoogleAIHubMenuBarApp: App {
 final class StatusBarController: NSObject, NSPopoverDelegate {
     private let store = SnapshotStore()
     private let updates = UpdateStore()
+    private let launchAtLogin = LaunchAtLoginStore()
     private let statusItem: NSStatusItem
     private let popover: NSPopover
     private var cancellables: Set<AnyCancellable> = []
@@ -95,9 +96,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             popover.performClose(sender)
         } else {
             store.reloadIfChanged()
+            launchAtLogin.refresh()
             if popover.contentViewController == nil {
                 popover.contentViewController = NSHostingController(
-                    rootView: MenuBarContentView(store: store, updates: updates)
+                    rootView: MenuBarContentView(store: store, updates: updates, launchAtLogin: launchAtLogin)
                 )
             }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -380,8 +382,10 @@ private func renderDualBarMenuIcon(
 struct MenuBarContentView: View {
     @ObservedObject var store: SnapshotStore
     @ObservedObject var updates: UpdateStore
+    @ObservedObject var launchAtLogin: LaunchAtLoginStore
     @State private var showUpdates = false
     @State private var showBridgeSetup = false
+    @State private var showSettings = false
     @State private var extensionIdInput = ""
     @State private var registeredChromeExtensionID: String?
     @State private var extensionIDToRemove: String?
@@ -398,6 +402,8 @@ struct MenuBarContentView: View {
                 updateView
             } else if showBridgeSetup {
                 bridgeSetupView
+            } else if showSettings {
+                settingsView
             } else {
                 contentBodyView
             }
@@ -409,9 +415,138 @@ struct MenuBarContentView: View {
         .onAppear {
             // 每次展开菜单栏面板时按需补读一次，兜底任何文件系统事件遗漏
             store.reloadIfChanged()
+            launchAtLogin.refresh()
         }
         .task {
             await updates.check()
+        }
+    }
+
+    private var settingsView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.t("偏好设置", "Preferences"))
+                .font(.system(size: 13, weight: .semibold))
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("开机自启动", "Launch at Login"))
+                            .font(.system(size: 12, weight: .medium))
+                        Text(
+                            L10n.t(
+                                "登录 macOS 时自动在菜单栏启动 Google AI Hub。",
+                                "Automatically start Google AI Hub in the menu bar when you sign in."
+                            )
+                        )
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Toggle(
+                        L10n.t("开机自启动", "Launch at Login"),
+                        isOn: Binding(
+                            get: { launchAtLogin.isEnabled },
+                            set: { launchAtLogin.setEnabled($0) }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                }
+
+                if launchAtLogin.requiresApproval {
+                    Text(
+                        L10n.t(
+                            "需要系统授权：请在「系统设置 → 通用 → 登录项」中允许 Google AI Hub。",
+                            "Approval required: allow Google AI Hub in System Settings → General → Login Items."
+                        )
+                    )
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button(L10n.t("打开登录项设置", "Open Login Items Settings")) {
+                        launchAtLogin.openSystemSettings()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                } else if let error = launchAtLogin.errorMessage {
+                    Text(error)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if !launchAtLogin.requiresApproval {
+                    Button(L10n.t("在系统设置中管理登录项", "Manage in System Settings")) {
+                        launchAtLogin.openSystemSettings()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.accentColor)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(NSColor.controlBackgroundColor))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("优先本机 agy CLI", "Prefer local agy CLI"))
+                            .font(.system(size: 12, weight: .medium))
+                        Text(
+                            L10n.t(
+                                "每 \(store.refreshIntervalMinutes) 分钟或对话结束时通过本机 agy 同步 Antigravity 额度。",
+                                "Sync Antigravity quota via local agy every \(store.refreshIntervalMinutes)m or on Stop hook."
+                            )
+                        )
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Toggle(
+                        L10n.t("优先本机 agy CLI", "Prefer local agy CLI"),
+                        isOn: Binding(
+                            get: { store.preferLocalAgyCli },
+                            set: { store.setPreferLocalAgyCli($0) }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(NSColor.controlBackgroundColor))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            Button(L10n.t("返回看板", "Dashboard")) {
+                showSettings = false
+            }
+            .buttonStyle(.bordered)
+
+            Spacer()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear {
+            launchAtLogin.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            launchAtLogin.refresh()
         }
     }
 
@@ -535,28 +670,45 @@ struct MenuBarContentView: View {
 
             Spacer()
 
-            Button {
-                store.reloadNow(refreshBinaryCheck: true)
-                if store.preferLocalAgyCli && store.agyAvailable {
-                    store.refreshAgyUsageNow(reason: .manual, force: true)
+            HStack(spacing: 8) {
+                Button {
+                    store.reloadNow(refreshBinaryCheck: true)
+                    if store.preferLocalAgyCli && store.agyAvailable {
+                        store.refreshAgyUsageNow(reason: .manual, force: true)
+                    }
+                } label: {
+                    if store.isAgySyncing {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .frame(width: 14, height: 14)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .medium))
+                    }
                 }
-            } label: {
-                if store.isAgySyncing {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .frame(width: 14, height: 14)
-                } else {
-                    Image(systemName: "arrow.clockwise")
+                .buttonStyle(.borderless)
+                .disabled(store.isAgySyncing)
+                .help(
+                    store.preferLocalAgyCli
+                        ? L10n.t("重新读取快照并刷新本机 agy 额度", "Reload snapshot & refresh local agy")
+                        : L10n.t("重新读取本地快照", "Reload local snapshot")
+                )
+
+                Button {
+                    showUpdates = false
+                    showBridgeSetup = false
+                    showSettings.toggle()
+                    if showSettings {
+                        launchAtLogin.refresh()
+                    }
+                } label: {
+                    Image(systemName: showSettings ? "gearshape.fill" : "gearshape")
                         .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(showSettings ? Color.accentColor : Color.primary)
                 }
+                .buttonStyle(.borderless)
+                .help(L10n.t("偏好设置（开机自启动等）", "Preferences (Launch at Login, etc.)"))
             }
-            .buttonStyle(.borderless)
-            .disabled(store.isAgySyncing)
-            .help(
-                store.preferLocalAgyCli
-                    ? L10n.t("重新读取快照并刷新本机 agy 额度", "Reload snapshot & refresh local agy")
-                    : L10n.t("重新读取本地快照", "Reload local snapshot")
-            )
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -874,6 +1026,7 @@ struct MenuBarContentView: View {
         HStack(spacing: 10) {
             Button(showBridgeSetup ? L10n.t("看板", "Dashboard") : L10n.t("绑定 Chrome", "Bind Chrome")) {
                 showUpdates = false
+                showSettings = false
                 showBridgeSetup.toggle()
             }
             .buttonStyle(.borderless)
@@ -894,6 +1047,7 @@ struct MenuBarContentView: View {
             ) {
                 showUpdates.toggle()
                 showBridgeSetup = false
+                showSettings = false
                 if showUpdates && !updates.shouldNotify {
                     Task { await updates.check(force: true) }
                 }
