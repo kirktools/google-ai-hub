@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import {
+  applyLocalAgyUsage,
   applyParsedSiteResult,
   createInitialState,
   isSyncProgressStale,
@@ -13,6 +14,7 @@ import {
   updateSyncProgress,
   withStateLock,
 } from '../src/shared/storage';
+import type { LocalAgyUsageRecord } from '../src/shared/desktopSnapshot';
 import type { ParsedSiteResult } from '../src/shared/types';
 
 function delay(ms: number): Promise<void> {
@@ -292,5 +294,94 @@ describe('storage 状态写入串行化与死锁判定', () => {
         delete (globalThis as Record<string, unknown>).navigator;
       }
     }
+  });
+
+  it('applyLocalAgyUsage 按白名单合并本机 AGY 额度且不倒退/不覆盖手动校准', async () => {
+    const initial = createInitialState();
+    await saveState(initial);
+
+    const t1 = Date.now() - 120_000;
+    const localUsage: LocalAgyUsageRecord = {
+      schemaVersion: 1,
+      source: 'agy_cli',
+      fetchedAt: t1,
+      lastAttemptAt: t1,
+      lastErrorCode: null,
+      platform: {
+        id: 'antigravity',
+        title: 'Google Antigravity',
+        status: 'synced',
+        isCached: false,
+        lastSuccessAt: t1,
+        lastAttemptAt: t1,
+        summaryText: 'Gemini 5h 剩 76% · 每周剩 54%',
+        groups: [
+          {
+            title: 'Gemini 模型',
+            bars: [
+              { key: 'gemini_5h', label: '5 小时窗口', usedPercent: 24, remainingPercent: 76 },
+              { key: 'gemini_weekly', label: '每周限额', usedPercent: 46, remainingPercent: 54 },
+            ],
+            resetText: '5h 重置：3 小时后 · 每周重置：4 天 2 小时后',
+          },
+          {
+            title: 'Claude / GPT 模型',
+            bars: [
+              { key: 'claude_5h', label: '5 小时窗口', usedPercent: 12, remainingPercent: 88 },
+              { key: 'claude_weekly', label: '每周限额', usedPercent: 18, remainingPercent: 82 },
+            ],
+            resetText: '5h 重置：4 小时后 · 每周重置：5 天后',
+          },
+        ],
+        source: 'agy_cli',
+        sourceLabel: '本机 agy CLI',
+      },
+    };
+
+    const first = await applyLocalAgyUsage(localUsage);
+    assert.equal(first.updated, true);
+    assert.equal(first.fetchedAt, t1);
+    assert.equal(first.state.benefits.antigravity.status, 'synced');
+    assert.equal(first.state.benefits.antigravity.updatedAt, t1);
+    assert.equal(first.state.benefits.antigravity.metrics.percent, 24);
+    assert.equal(first.state.benefits.antigravity.metrics.secondaryPercent, 46);
+    assert.equal(
+      first.state.benefits.antigravity.metrics.resetInfo,
+      '5h 重置：3 小时后 · 每周重置：4 天 2 小时后'
+    );
+    assert.deepEqual(first.state.benefits.antigravity.metrics.extraBars, [
+      { label: 'Claude / GPT 5 小时窗口已用', percent: 12 },
+      { label: 'Claude / GPT 每周限额已用', percent: 18 },
+    ]);
+    assert.equal(
+      first.state.benefits.antigravity.metrics.secondaryResetInfo,
+      '5h 重置：4 小时后 · 每周重置：5 天后'
+    );
+
+    // 较旧或相同时间戳不能倒退覆盖
+    const stale = await applyLocalAgyUsage({ ...localUsage, fetchedAt: t1 - 60_000 });
+    assert.equal(stale.updated, false);
+    assert.equal((await loadState()).benefits.antigravity.updatedAt, t1);
+
+    // fallback 但保留有更新的自动同步缓存时，同样不能被更旧的 agy-usage.json 倒退覆盖
+    const fallbackState = await loadState();
+    fallbackState.benefits.antigravity.status = 'fallback';
+    fallbackState.benefits.antigravity.source = 'auto';
+    fallbackState.benefits.antigravity.updatedAt = t1 + 30_000;
+    await saveState(fallbackState);
+
+    const olderThanFallback = await applyLocalAgyUsage({ ...localUsage, fetchedAt: t1 + 10_000 });
+    assert.equal(olderThanFallback.updated, false);
+    assert.equal((await loadState()).benefits.antigravity.updatedAt, t1 + 30_000);
+
+    // 手动校准期间绝不覆盖
+    const manualState = await loadState();
+    manualState.benefits.antigravity.source = 'manual';
+    manualState.benefits.antigravity.manualOverride = { primaryText: '手动校准值', percent: 50 };
+    await saveState(manualState);
+
+    const newer = await applyLocalAgyUsage({ ...localUsage, fetchedAt: t1 + 60_000 });
+    assert.equal(newer.updated, false);
+    assert.equal((await loadState()).benefits.antigravity.source, 'manual');
   });
 });

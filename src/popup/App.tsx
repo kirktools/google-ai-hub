@@ -204,6 +204,14 @@ export function App() {
 
     void loadState().then((loaded) => {
       setState(loaded);
+      if (loaded.settings.desktopShareEnabled) {
+        // 打开面板时静默向本地 Native Host 拉取最新 agy-usage.json，与桌面端 / agy-plugin 保持一致
+        void chrome.runtime
+          .sendMessage({ type: 'DESKTOP_BRIDGE_PULL_AGY' } satisfies RuntimeMessage)
+          .catch(() => {
+            // 静默忽略后台尚未唤醒或宿主未升级时的偶发错误
+          });
+      }
       if (loaded.syncProgress.running) {
         // 打开面板时通知后台核验是否存在异常卡死的 running 状态并自动自愈
         void chrome.runtime

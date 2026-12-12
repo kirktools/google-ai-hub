@@ -198,11 +198,13 @@ export type RuntimeMessage =
   | { type: 'EXTRACT_PAGE_DATA'; benefitId: SyncableBenefitId }
   | { type: 'DESKTOP_BRIDGE_PUSH'; forceTakeover?: boolean }
   | { type: 'DESKTOP_BRIDGE_CLEAR' }
-  | { type: 'DESKTOP_BRIDGE_PING' };
+  | { type: 'DESKTOP_BRIDGE_PING' }
+  | { type: 'DESKTOP_BRIDGE_PULL_AGY' };
 
 export interface RuntimeResponse {
   ok: boolean;
   error?: string;
   cooldownRemainingMs?: number;
+  updated?: boolean;
   data?: ParsedSiteResult;
 }

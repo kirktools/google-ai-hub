@@ -5,6 +5,7 @@ import {
   sendToNativeHost,
 } from '../shared/desktopSnapshot';
 import {
+  applyLocalAgyUsage,
   applyParsedSiteResult,
   isSyncProgressStale,
   loadState,
@@ -31,6 +32,8 @@ import {
 
 const AUTO_SYNC_ALARM_NAME = 'google_ai_hub_auto_sync';
 const MAX_RECENT_SYNC_TAB_IDS = 8;
+/** 本机 agy-usage.json 在该时长内视为新鲜，批量/定时同步时直接复用免开后台标签页 */
+const LOCAL_AGY_FRESH_MS = 10 * 60 * 1000;
 
 let isSyncLocked = false;
 let isSyncStarting = false;
@@ -165,6 +168,34 @@ async function pingDesktopHost(): Promise<{ ok: boolean; error?: string }> {
     lastError: res.error,
   });
   return { ok: res.status === 'connected', error: res.error };
+}
+
+/** 从本地 Native Host 反向拉取本机 agy-usage.json 并合并到 Chrome 扩展（失败或旧版宿主静默跳过） */
+async function pullLocalAgyUsage(): Promise<{
+  ok: boolean;
+  updated: boolean;
+  fetchedAt: number | null;
+}> {
+  const state = await loadState();
+  if (!state.settings.desktopShareEnabled) {
+    return { ok: false, updated: false, fetchedAt: null };
+  }
+  const permitted = await hasNativeMessagingPermission();
+  if (!permitted) {
+    return { ok: false, updated: false, fetchedAt: null };
+  }
+
+  const res = await sendToNativeHost({ action: 'read_agy_usage' });
+  if (res.status !== 'connected' || !res.response?.available || !res.response.usage) {
+    return {
+      ok: res.status === 'connected',
+      updated: false,
+      fetchedAt: null,
+    };
+  }
+
+  const { updated, fetchedAt } = await applyLocalAgyUsage(res.response.usage);
+  return { ok: true, updated, fetchedAt };
 }
 
 /** 根据用户设置维护低频定时同步闹钟（最低 60 分钟，防止高频轮询） */
@@ -454,20 +485,38 @@ async function runSyncQueue(
         updatedAt: Date.now(),
       });
 
-      // Antigravity 只在扩展自己的临时标签页打开用量弹层。
-      const existingResult =
-        targetId === 'antigravity' ? null : await tryExtractFromExistingTab(targetId);
-      if (activeSyncGeneration !== myGeneration) return;
-
-      if (existingResult) {
-        const { accountChanged } = await applyParsedSiteResult(existingResult);
-        if (accountChanged) await clearDesktopSnapshot();
-      } else {
-        const { result, tabId } = await syncSiteInReusableTab(targetId, reusableTabId);
-        reusableTabId = tabId;
+      // Antigravity 优先尝试复用本机 agy-usage.json 缓存（由桌面 App / agy-plugin 高频刷新）
+      let syncedFromLocalAgy = false;
+      if (targetId === 'antigravity') {
+        const localRes = await pullLocalAgyUsage().catch(() => ({
+          ok: false,
+          updated: false,
+          fetchedAt: null,
+        }));
         if (activeSyncGeneration !== myGeneration) return;
-        const { accountChanged } = await applyParsedSiteResult(result);
-        if (accountChanged) await clearDesktopSnapshot();
+        const isFresh =
+          localRes.fetchedAt !== null && Date.now() - localRes.fetchedAt <= LOCAL_AGY_FRESH_MS;
+        if (localRes.ok && isFresh && (mode === 'all' || localRes.updated)) {
+          syncedFromLocalAgy = true;
+        }
+      }
+
+      if (!syncedFromLocalAgy) {
+        // Antigravity 只在扩展自己的临时标签页打开用量弹层。
+        const existingResult =
+          targetId === 'antigravity' ? null : await tryExtractFromExistingTab(targetId);
+        if (activeSyncGeneration !== myGeneration) return;
+
+        if (existingResult) {
+          const { accountChanged } = await applyParsedSiteResult(existingResult);
+          if (accountChanged) await clearDesktopSnapshot();
+        } else {
+          const { result, tabId } = await syncSiteInReusableTab(targetId, reusableTabId);
+          reusableTabId = tabId;
+          if (activeSyncGeneration !== myGeneration) return;
+          const { accountChanged } = await applyParsedSiteResult(result);
+          if (accountChanged) await clearDesktopSnapshot();
+        }
       }
       if (activeSyncGeneration === myGeneration) {
         activeSyncTarget = undefined;
@@ -577,6 +626,13 @@ chrome.runtime.onMessage.addListener(
       pingDesktopHost()
         .then((res) => sendResponse(res))
         .catch(() => sendResponse({ ok: false, error: '检测本地桥接失败' }));
+      return true;
+    }
+
+    if (message.type === 'DESKTOP_BRIDGE_PULL_AGY') {
+      pullLocalAgyUsage()
+        .then((res) => sendResponse({ ok: res.ok, updated: res.updated }))
+        .catch(() => sendResponse({ ok: false, updated: false }));
       return true;
     }
 

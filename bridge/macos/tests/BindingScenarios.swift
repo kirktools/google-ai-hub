@@ -43,6 +43,7 @@ enum BindingScenarios {
         precondition(registration?["allowed_origins"] as? [String] == ["chrome-extension://\(id)/"])
 
         try writeSnapshot(to: snapshot, exportedAt: 1)
+        try verifyReadAgyUsage(snapshotFile: snapshot)
         try ChromeBridgeBinding.register(id, replacing: id, appSupport: support, bundledHost: secondCopy)
         let reusedIdentity = try inode(of: host)
         let reusedManifest = try Data(contentsOf: manifest)
@@ -185,5 +186,53 @@ enum BindingScenarios {
         precondition(handleMessage(Data(raw.utf8), fileURL: file)["ok"] as? Bool == true)
         let result = try JSONDecoder().decode(SnapshotPayload.self, from: Data(contentsOf: file))
         precondition(result.exportedAt == exportedAt)
+    }
+
+    private static func verifyReadAgyUsage(snapshotFile: URL) throws {
+        let usageFile = snapshotFile.deletingLastPathComponent().appendingPathComponent("agy-usage.json")
+        let readReq = Data(#"{"action":"read_agy_usage"}"#.utf8)
+
+        // 1) 文件不存在时返回 ok=true, available=false
+        try? FileManager.default.removeItem(at: usageFile)
+        let missingReply = handleMessage(readReq, fileURL: snapshotFile)
+        precondition(missingReply["ok"] as? Bool == true)
+        precondition(missingReply["available"] as? Bool == false)
+
+        // 2) 合法缓存按白名单返回
+        let validJSON = """
+            {"schemaVersion":1,"source":"agy_cli","fetchedAt":1734000000000,"lastAttemptAt":1734000000000,
+            "extraSecret":"should-be-stripped",
+            "platform":{"id":"antigravity","title":"Google Antigravity","status":"synced","isCached":false,
+            "lastSuccessAt":1734000000000,"lastAttemptAt":1734000000000,"summaryText":"Gemini 5h 剩 80%",
+            "groups":[{"title":"Gemini 模型","bars":[{"key":"gemini_5h","label":"5 小时窗口","usedPercent":20,"remainingPercent":80}]}],
+            "source":"agy_cli","sourceLabel":"本机 agy CLI"}}
+            """
+        try Data(validJSON.utf8).write(to: usageFile)
+        let okReply = handleMessage(readReq, fileURL: snapshotFile)
+        precondition(okReply["ok"] as? Bool == true)
+        precondition(okReply["available"] as? Bool == true)
+        let usageDict = okReply["usage"] as? [String: Any]
+        precondition(usageDict?["fetchedAt"] as? Double == 1734000000000)
+        precondition(usageDict?["extraSecret"] == nil)
+
+        // 3) 损坏 JSON 返回 available=false, code=INVALID_CACHE
+        try Data("{not-json".utf8).write(to: usageFile)
+        let badReply = handleMessage(readReq, fileURL: snapshotFile)
+        precondition(badReply["ok"] as? Bool == true)
+        precondition(badReply["available"] as? Bool == false)
+        precondition(badReply["code"] as? String == "INVALID_CACHE")
+
+        // 4) 符号链接必须被拒绝，防止绕过 128KB 大小校验
+        let targetFile = snapshotFile.deletingLastPathComponent().appendingPathComponent("real-agy-usage.json")
+        try Data(validJSON.utf8).write(to: targetFile)
+        try? FileManager.default.removeItem(at: usageFile)
+        try FileManager.default.createSymbolicLink(at: usageFile, withDestinationURL: targetFile)
+        let symlinkReply = handleMessage(readReq, fileURL: snapshotFile)
+        precondition(symlinkReply["ok"] as? Bool == true)
+        precondition(symlinkReply["available"] as? Bool == false)
+        precondition(symlinkReply["code"] as? String == "INVALID_CACHE")
+
+        try? FileManager.default.removeItem(at: usageFile)
+        try? FileManager.default.removeItem(at: targetFile)
     }
 }

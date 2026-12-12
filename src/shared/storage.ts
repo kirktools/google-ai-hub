@@ -1,3 +1,7 @@
+import {
+  convertLocalAgyUsageToBenefitMetrics,
+  type LocalAgyUsageRecord,
+} from './desktopSnapshot';
 import { DEFAULT_CARD_ORDER } from './plans';
 import type {
   BenefitId,
@@ -369,6 +373,55 @@ export async function applyParsedSiteResult(
   });
 
   return { state, accountChanged };
+}
+
+/**
+ * 将本机桌面端 / agy-plugin 写入的 agy-usage.json 反向合并到 Chrome 扩展的 Antigravity 记录中：
+ * - 不覆盖用户手动校准（source === 'manual' 或存在 manualOverride）；
+ * - 仅当本机时间戳严格更新于浏览器当前已同步记录（或浏览器尚未成功同步）时才写入；
+ * - 保留真实的 fetchedAt 作为 updatedAt，确保倒计时和用量节奏计算准确。
+ */
+export async function applyLocalAgyUsage(
+  usage: LocalAgyUsageRecord | null | undefined
+): Promise<{ state: HubStorageState; updated: boolean; fetchedAt: number | null }> {
+  const converted = convertLocalAgyUsageToBenefitMetrics(usage);
+  if (!converted) {
+    return { state: await loadState(), updated: false, fetchedAt: null };
+  }
+
+  const { state, result: updated } = await mutateState((current) => {
+    const prev = current.benefits.antigravity ?? createEmptyBenefit('antigravity');
+
+    if (prev.source === 'manual' || Boolean(prev.manualOverride)) {
+      return false;
+    }
+
+    if (
+      (prev.status === 'synced' || (prev.status === 'fallback' && prev.source === 'auto')) &&
+      typeof prev.updatedAt === 'number' &&
+      prev.updatedAt >= converted.fetchedAt
+    ) {
+      return false;
+    }
+
+    current.benefits.antigravity = {
+      ...prev,
+      id: 'antigravity',
+      status: 'synced',
+      source: 'auto',
+      updatedAt: converted.fetchedAt,
+      lastAttemptAt: Math.max(prev.lastAttemptAt ?? 0, converted.lastAttemptAt),
+      metrics: converted.metrics,
+      message: undefined,
+      debugInfo: {
+        host: 'local-agy-cli',
+        reason: 'synced_from_local_agy_usage',
+      },
+    };
+    return true;
+  });
+
+  return { state, updated, fetchedAt: converted.fetchedAt };
 }
 
 export async function saveManualCalibration(

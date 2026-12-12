@@ -1,6 +1,7 @@
 import { BENEFIT_CATALOG, PLAN_DEFINITIONS } from './plans';
 import { computeUsagePace, formatResetInfoWithExpiry, type PaceWindowKind } from './pace';
 import type {
+  BenefitMetrics,
   BenefitRecord,
   DesktopBridgeStatus,
   HubStorageState,
@@ -356,12 +357,148 @@ export async function removeNativeMessagingPermission(): Promise<boolean> {
   }
 }
 
+export interface LocalAgyPlatformEntry extends SnapshotPlatformEntry {
+  source?: string;
+  sourceLabel?: string;
+}
+
+export interface LocalAgyUsageRecord {
+  schemaVersion: number;
+  source: string;
+  fetchedAt?: number | null;
+  lastAttemptAt?: number | null;
+  lastErrorCode?: string | null;
+  platform?: LocalAgyPlatformEntry | null;
+}
+
+export interface ConvertedLocalAgyUsage {
+  metrics: BenefitMetrics;
+  fetchedAt: number;
+  lastAttemptAt: number;
+}
+
+function isWeeklyBar(bar: SnapshotBarEntry): boolean {
+  const keyLower = String(bar.key ?? '').toLowerCase();
+  const labelLower = String(bar.label ?? '').toLowerCase();
+  return keyLower.includes('weekly') || labelLower.includes('每周') || labelLower.includes('weekly');
+}
+
+/**
+ * 将桌面端 / agy-plugin 写入的 agy-usage.json 按白名单转换为 Chrome 扩展 Antigravity 卡片可用的 BenefitMetrics。
+ */
+export function convertLocalAgyUsageToBenefitMetrics(
+  usage: LocalAgyUsageRecord | null | undefined
+): ConvertedLocalAgyUsage | null {
+  if (!usage || usage.schemaVersion !== 1) return null;
+  const platform = usage.platform;
+  if (!platform || platform.id !== 'antigravity' || platform.status !== 'synced') {
+    return null;
+  }
+
+  const fetchedAt =
+    typeof usage.fetchedAt === 'number' && Number.isFinite(usage.fetchedAt) && usage.fetchedAt > 0
+      ? usage.fetchedAt
+      : typeof platform.lastSuccessAt === 'number' &&
+          Number.isFinite(platform.lastSuccessAt) &&
+          platform.lastSuccessAt > 0
+        ? platform.lastSuccessAt
+        : null;
+  if (fetchedAt === null) return null;
+
+  const rawAttemptAt = usage.lastAttemptAt ?? platform.lastAttemptAt ?? fetchedAt;
+  const lastAttemptAt =
+    typeof rawAttemptAt === 'number' && Number.isFinite(rawAttemptAt) && rawAttemptAt > 0
+      ? rawAttemptAt
+      : fetchedAt;
+
+  const groups = Array.isArray(platform.groups) ? platform.groups : [];
+  let gemini5hUsed: number | undefined;
+  let geminiWeeklyUsed: number | undefined;
+  let geminiResetInfo: string | undefined;
+  let claude5hUsed: number | undefined;
+  let claudeWeeklyUsed: number | undefined;
+  let claudeResetInfo: string | undefined;
+
+  for (const group of groups) {
+    if (!group || !Array.isArray(group.bars)) continue;
+    const titleLower = String(group.title ?? '').toLowerCase();
+    const isGeminiGroup =
+      titleLower.includes('gemini') ||
+      group.bars.some((b) => String(b?.key ?? '').toLowerCase().startsWith('gemini_'));
+    const isThirdPartyGroup =
+      titleLower.includes('claude') ||
+      titleLower.includes('gpt') ||
+      group.bars.some((b) => String(b?.key ?? '').toLowerCase().startsWith('claude_'));
+
+    if (!isGeminiGroup && !isThirdPartyGroup) continue;
+
+    for (const bar of group.bars) {
+      if (typeof bar?.usedPercent !== 'number' || !Number.isFinite(bar.usedPercent)) continue;
+      const used = clampPercent(bar.usedPercent);
+      const weekly = isWeeklyBar(bar);
+      if (isGeminiGroup) {
+        if (weekly) {
+          geminiWeeklyUsed = used;
+        } else if (gemini5hUsed === undefined) {
+          gemini5hUsed = used;
+        }
+      } else if (weekly) {
+        if (claudeWeeklyUsed === undefined) claudeWeeklyUsed = used;
+      } else if (claude5hUsed === undefined) {
+        claude5hUsed = used;
+      }
+    }
+
+    const cleanReset = sanitizeShortText(group.resetText);
+    if (cleanReset) {
+      if (isGeminiGroup && !geminiResetInfo) geminiResetInfo = cleanReset;
+      if (!isGeminiGroup && !claudeResetInfo) claudeResetInfo = cleanReset;
+    }
+  }
+
+  const claudeBars: Array<{ label: string; percent: number }> = [];
+  if (claude5hUsed !== undefined) {
+    claudeBars.push({ label: 'Claude / GPT 5 小时窗口已用', percent: claude5hUsed });
+  }
+  if (claudeWeeklyUsed !== undefined) {
+    claudeBars.push({ label: 'Claude / GPT 每周限额已用', percent: claudeWeeklyUsed });
+  }
+
+  const hasAnyBar =
+    gemini5hUsed !== undefined || geminiWeeklyUsed !== undefined || claudeBars.length > 0;
+  if (!hasAnyBar) return null;
+
+  const fallbackParts: string[] = [];
+  if (gemini5hUsed !== undefined) fallbackParts.push(`Gemini 5h 剩 ${100 - gemini5hUsed}%`);
+  if (geminiWeeklyUsed !== undefined) fallbackParts.push(`每周剩 ${100 - geminiWeeklyUsed}%`);
+  const primaryText =
+    sanitizeShortText(platform.summaryText) ??
+    (fallbackParts.length > 0 ? fallbackParts.join(' · ') : '来自本机 agy CLI 实时额度');
+
+  const metrics: BenefitMetrics = {
+    primaryText,
+    ...(gemini5hUsed !== undefined ? { percent: gemini5hUsed } : {}),
+    ...(geminiWeeklyUsed !== undefined ? { secondaryPercent: geminiWeeklyUsed } : {}),
+    ...(geminiResetInfo ? { resetInfo: geminiResetInfo } : {}),
+    ...(claudeBars.length > 0 ? { extraBars: claudeBars } : {}),
+    ...(claudeResetInfo ? { secondaryResetInfo: claudeResetInfo } : {}),
+  };
+
+  return {
+    metrics,
+    fetchedAt,
+    lastAttemptAt,
+  };
+}
+
 export interface NativeHostResponse {
   ok: boolean;
   code?: string;
   error?: string;
   exportedAt?: number;
   snapshotPath?: string;
+  available?: boolean;
+  usage?: LocalAgyUsageRecord;
 }
 
 export async function sendToNativeHost(

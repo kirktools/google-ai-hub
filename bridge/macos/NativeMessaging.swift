@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 
 // Google AI Hub — macOS 原生 Chrome Native Messaging Host（零 Node/nvm 依赖）
-// 仅支持三个指令：ping / write_snapshot / clear_snapshot
+// 支持四个指令：ping / write_snapshot / clear_snapshot / read_agy_usage
 
 struct IncomingMessage: Decodable {
     let action: String
@@ -56,6 +56,30 @@ struct BarEntry: Codable {
     let paceDeltaPercent: Double?
 }
 
+struct AgyPlatformInfo: Codable {
+    let id: String
+    let title: String
+    let status: String
+    let isCached: Bool
+    let lastSuccessAt: Double?
+    let lastAttemptAt: Double?
+    let summaryText: String
+    let groups: [QuotaGroup]
+    let source: String?
+    let sourceLabel: String?
+}
+
+struct AgyUsageCachePayload: Codable {
+    let schemaVersion: Int
+    let source: String
+    let fetchedAt: Double?
+    let lastAttemptAt: Double?
+    let lastErrorCode: String?
+    let platform: AgyPlatformInfo?
+}
+
+private let maxAgyUsageBytes = 128 * 1024
+
 struct ExistingHeader: Decodable {
     let publisherId: String?
 }
@@ -67,6 +91,28 @@ func snapshotDirURL() -> URL {
 
 func snapshotFileURL() -> URL {
     return snapshotDirURL().appendingPathComponent("snapshot.json", isDirectory: false)
+}
+
+func agyUsageFileURL(relativeTo snapshotURL: URL) -> URL {
+    return snapshotURL.deletingLastPathComponent().appendingPathComponent("agy-usage.json", isDirectory: false)
+}
+
+func readWhitelistedAgyUsage(from url: URL) -> [String: Any]? {
+    let fm = FileManager.default
+    guard fm.fileExists(atPath: url.path),
+          let attrs = try? fm.attributesOfItem(atPath: url.path),
+          (attrs[.type] as? FileAttributeType) == .typeRegular,
+          let size = attrs[.size] as? NSNumber,
+          size.intValue > 0,
+          size.intValue <= maxAgyUsageBytes,
+          let data = try? Data(contentsOf: url),
+          let decoded = try? JSONDecoder().decode(AgyUsageCachePayload.self, from: data),
+          decoded.schemaVersion == 1,
+          let reencoded = try? JSONEncoder().encode(decoded),
+          let dict = try? JSONSerialization.jsonObject(with: reencoded) as? [String: Any] else {
+        return nil
+    }
+    return dict
 }
 
 func readExact(_ count: Int) -> Data? {
@@ -182,6 +228,20 @@ func handleMessage(_ rawData: Data, fileURL: URL = snapshotFileURL()) -> [String
             "ok": true,
             "protocolVersion": 1,
             "snapshotPath": fileURL.path
+        ]
+
+    case "read_agy_usage":
+        let usageURL = agyUsageFileURL(relativeTo: fileURL)
+        guard FileManager.default.fileExists(atPath: usageURL.path) else {
+            return ["ok": true, "available": false]
+        }
+        guard let usageDict = readWhitelistedAgyUsage(from: usageURL) else {
+            return ["ok": true, "available": false, "code": "INVALID_CACHE"]
+        }
+        return [
+            "ok": true,
+            "available": true,
+            "usage": usageDict
         ]
 
     case "clear_snapshot":

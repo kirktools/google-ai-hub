@@ -31,6 +31,12 @@ interface MockChromeHarness {
       | null
   ) => void;
   setExistingTabIds: (tabs: Array<{ id: number; url: string }>) => void;
+  setNativeHostMock: (
+    options: {
+      permitted: boolean;
+      handler?: (message: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>;
+    }
+  ) => void;
   getCreatedTabIds: () => number[];
   getRemovedTabIds: () => number[];
 }
@@ -48,6 +54,10 @@ function createMockChromeHarness(): MockChromeHarness {
   let removedTabIds: number[] = [];
   let extractHook:
     | ((tabId: number, benefitId: SyncableBenefitId) => Promise<ParsedSiteResult>)
+    | null = null;
+  let nativePermitted = false;
+  let nativeHostHandler:
+    | ((message: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>)
     | null = null;
 
   const defaultResult = (benefitId: SyncableBenefitId): ParsedSiteResult => ({
@@ -136,10 +146,16 @@ function createMockChromeHarness(): MockChromeHarness {
     },
     permissions: {
       async contains() {
-        return false;
+        return nativePermitted;
       },
     },
     runtime: {
+      async sendNativeMessage(_hostName: string, message: Record<string, unknown>) {
+        if (!nativeHostHandler) {
+          throw new Error('Specified native messaging host not found.');
+        }
+        return nativeHostHandler(message);
+      },
       onMessage: {
         addListener: (fn: MessageListener) => messageListeners.push(fn),
       },
@@ -160,6 +176,8 @@ function createMockChromeHarness(): MockChromeHarness {
       createdTabIds = [];
       removedTabIds = [];
       extractHook = null;
+      nativePermitted = false;
+      nativeHostHandler = null;
     },
     sendMessage(message, sender = {}) {
       return new Promise((resolve) => {
@@ -188,6 +206,10 @@ function createMockChromeHarness(): MockChromeHarness {
     },
     setExistingTabIds(tabs) {
       existingTabs = tabs;
+    },
+    setNativeHostMock({ permitted, handler }) {
+      nativePermitted = permitted;
+      nativeHostHandler = handler ?? null;
     },
     getCreatedTabIds: () => [...createdTabIds],
     getRemovedTabIds: () => [...removedTabIds],
@@ -435,5 +457,156 @@ describe('background 同步标签页被动上报隔离与死锁自愈', () => {
     const reconcileRes = await harness.sendMessage({ type: 'RECONCILE_SYNC_STATE' });
     assert.equal(reconcileRes?.ok, true);
     assert.equal((await loadState()).syncProgress.running, false);
+  });
+
+  it('DESKTOP_BRIDGE_PULL_AGY 可反向拉取本机 agy-usage.json 且单卡刷新可免开后台页复用', async () => {
+    const initial = createInitialState();
+    initial.settings.desktopShareEnabled = true;
+    initial.desktopBridge.status = 'connected';
+    await saveState(initial);
+
+    const freshTs = Date.now() - 30_000;
+    const makeLocalUsage = (fetchedAt: number, gemini5hUsed: number) => ({
+      schemaVersion: 1,
+      source: 'agy_cli',
+      fetchedAt,
+      lastAttemptAt: fetchedAt,
+      lastErrorCode: null,
+      platform: {
+        id: 'antigravity',
+        title: 'Google Antigravity',
+        status: 'synced',
+        isCached: false,
+        lastSuccessAt: fetchedAt,
+        lastAttemptAt: fetchedAt,
+        summaryText: `Gemini 5h 剩 ${100 - gemini5hUsed}%`,
+        groups: [
+          {
+            title: 'Gemini 模型',
+            bars: [
+              {
+                key: 'gemini_5h',
+                label: '5 小时窗口',
+                usedPercent: gemini5hUsed,
+                remainingPercent: 100 - gemini5hUsed,
+              },
+            ],
+            resetText: '5h 重置：4 小时后',
+          },
+        ],
+      },
+    });
+
+    harness.setNativeHostMock({
+      permitted: true,
+      handler: (msg) => {
+        if (msg.action === 'read_agy_usage') {
+          return { ok: true, available: true, usage: makeLocalUsage(freshTs, 35) };
+        }
+        return { ok: true };
+      },
+    });
+
+    // 1. 打开 Popup 时主动反向拉取
+    const pullRes = await harness.sendMessage({ type: 'DESKTOP_BRIDGE_PULL_AGY' });
+    assert.equal(pullRes?.ok, true);
+    assert.equal(pullRes?.updated, true);
+
+    const afterPull = await loadState();
+    assert.equal(afterPull.benefits.antigravity.status, 'synced');
+    assert.equal(afterPull.benefits.antigravity.metrics.percent, 35);
+    assert.equal(afterPull.benefits.antigravity.updatedAt, freshTs);
+    assert.equal(harness.getCreatedTabIds().length, 0);
+
+    // 2. 本机 agy-usage.json 又有更新值 -> 单卡刷新直接复用，不开后台标签页
+    const newerTs = freshTs + 15_000;
+    harness.setNativeHostMock({
+      permitted: true,
+      handler: (msg) => {
+        if (msg.action === 'read_agy_usage') {
+          return { ok: true, available: true, usage: makeLocalUsage(newerTs, 42) };
+        }
+        return { ok: true };
+      },
+    });
+
+    const singleRes = await harness.sendMessage({ type: 'SYNC_SINGLE', benefitId: 'antigravity' });
+    assert.equal(singleRes?.ok, true);
+
+    await waitUntil(async () => {
+      const s = await loadState();
+      return !s.syncProgress.running && s.syncProgress.lastSyncedAt !== null;
+    });
+    const afterSingle = await loadState();
+    assert.equal(afterSingle.benefits.antigravity.metrics.percent, 42);
+    assert.equal(afterSingle.benefits.antigravity.updatedAt, newerTs);
+    assert.equal(harness.getCreatedTabIds().length, 0);
+
+    // 3. 旧版 Native Host 返回 UNKNOWN_ACTION 时静默忽略，不污染 desktopBridge.status
+    harness.setNativeHostMock({
+      permitted: true,
+      handler: () => ({ ok: false, code: 'UNKNOWN_ACTION', error: '不支持的宿主指令' }),
+    });
+    const legacyRes = await harness.sendMessage({ type: 'DESKTOP_BRIDGE_PULL_AGY' });
+    assert.equal(legacyRes?.ok, false);
+    assert.equal(legacyRes?.updated, false);
+    assert.equal((await loadState()).desktopBridge.status, 'connected');
+
+    // 4. 本机 agy-usage.json 已过期（超过 10 分钟）时，即使时间戳比浏览器新，单卡刷新也不得跳过网页抓取
+    const staleState = createInitialState();
+    staleState.settings.desktopShareEnabled = true;
+    staleState.desktopBridge.status = 'connected';
+    await saveState(staleState);
+
+    const expiredTs = Date.now() - 30 * 60_000;
+    harness.setNativeHostMock({
+      permitted: true,
+      handler: (msg) => {
+        if (msg.action === 'read_agy_usage') {
+          return { ok: true, available: true, usage: makeLocalUsage(expiredTs, 77) };
+        }
+        return { ok: true };
+      },
+    });
+    let extractedAntigravityCount = 0;
+    harness.setExtractHook(async (_tabId, benefitId) => {
+      if (benefitId === 'antigravity') extractedAntigravityCount += 1;
+      return {
+        benefitId,
+        status: 'synced',
+        metrics: { primaryText: `${benefitId} web fresh`, percent: 15 },
+      };
+    });
+
+    const singleStaleRes = await harness.sendMessage({ type: 'SYNC_SINGLE', benefitId: 'antigravity' });
+    assert.equal(singleStaleRes?.ok, true);
+    await waitUntil(async () => {
+      const s = await loadState();
+      return !s.syncProgress.running && s.syncProgress.lastSyncedAt !== null;
+    });
+    assert.equal(extractedAntigravityCount, 1);
+    assert.equal((await loadState()).benefits.antigravity.metrics.percent, 15);
+
+    // 5. SYNC_ALL 时若本机 agy-usage.json 在 10 分钟内新鲜，跳过 Antigravity 网页抓取
+    extractedAntigravityCount = 0;
+    const beforeAll = await loadState();
+    const prevAllSyncedAt = beforeAll.syncProgress.lastSyncedAt ?? 0;
+    const veryFreshTs = Date.now() - 10_000;
+    harness.setNativeHostMock({
+      permitted: true,
+      handler: (msg) => {
+        if (msg.action === 'read_agy_usage') {
+          return { ok: true, available: true, usage: makeLocalUsage(veryFreshTs, 28) };
+        }
+        return { ok: true };
+      },
+    });
+    const allRes = await harness.sendMessage({ type: 'SYNC_ALL', force: true });
+    assert.equal(allRes?.ok, true);
+    await waitUntil(async () => {
+      const s = await loadState();
+      return !s.syncProgress.running && (s.syncProgress.lastSyncedAt ?? 0) > prevAllSyncedAt;
+    }, 10_000);
+    assert.equal(extractedAntigravityCount, 0);
   });
 });
