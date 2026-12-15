@@ -25,9 +25,9 @@ final class LaunchAtLoginStore: ObservableObject {
         if path.contains("/AppTranslocation/") {
             return true
         }
-        if path.hasPrefix("/Volumes/") {
-            let parentPath = bundleURL.deletingLastPathComponent().path
-            return !FileManager.default.isWritableFile(atPath: parentPath)
+        if let values = try? bundleURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]),
+           values.volumeIsReadOnly == true {
+            return true
         }
         return false
     }
