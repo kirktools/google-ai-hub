@@ -33,10 +33,12 @@ for arch in arm64 x86_64; do
     -parse-as-library \
     -framework SwiftUI \
     -framework AppKit \
+    -framework ServiceManagement \
     "${SCRIPT_DIR}/Sources/SnapshotStore.swift" \
     "${SCRIPT_DIR}/Sources/AgyLocalService.swift" \
     "${SCRIPT_DIR}/Sources/UpdateStore.swift" \
     "${SCRIPT_DIR}/Sources/MacUpdateInstaller.swift" \
+    "${SCRIPT_DIR}/Sources/LaunchAtLoginStore.swift" \
     "${ROOT_DIR}/bridge/macos/ChromeBridgeRegistration.swift" \
     "${SCRIPT_DIR}/Sources/ChromeBridgeBinding.swift" \
     "${SCRIPT_DIR}/Sources/GoogleAIHubMenuBarApp.swift" \
