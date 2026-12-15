@@ -1,6 +1,7 @@
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync, execSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const rootDir = resolve(import.meta.dirname, '..');
 const pkgPath = resolve(rootDir, 'package.json');
@@ -40,6 +41,59 @@ const desktopComponents = new Map([
 
 function run(cmd, options = {}) {
   return execSync(cmd, { cwd: rootDir, encoding: 'utf8', ...options });
+}
+
+export function assertRemoteBranchUpToDate(branch, { cwd = rootDir } = {}) {
+  if (!branch) {
+    throw new Error('当前处于 detached HEAD 状态，请先切回目标分支后再发布。');
+  }
+
+  const runGit = (gitArgs) =>
+    execFileSync('git', gitArgs, { cwd, encoding: 'utf8' }).trim();
+  const targetRef = `refs/heads/${branch}`;
+  const matchedLine = runGit(['ls-remote', '--heads', 'origin', targetRef])
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.split(/\s+/)[1] === targetRef);
+
+  if (!matchedLine) {
+    return { status: 'no-remote-branch' };
+  }
+
+  const remoteSha = matchedLine.split(/\s+/)[0];
+  if (!/^[0-9a-f]{40,64}$/i.test(remoteSha)) {
+    throw new Error(`无法解析远端 origin/${branch} 的提交哈希：${matchedLine}`);
+  }
+
+  const localHead = runGit(['rev-parse', 'HEAD']);
+  if (remoteSha === localHead) {
+    return { status: 'up-to-date', remoteSha, localHead };
+  }
+
+  const ancestorCheck = spawnSync('git', ['merge-base', '--is-ancestor', remoteSha, 'HEAD'], {
+    cwd,
+    encoding: 'utf8',
+  });
+  if (ancestorCheck.error) {
+    throw ancestorCheck.error;
+  }
+  if (ancestorCheck.status === 0) {
+    return { status: 'ahead', remoteSha, localHead };
+  }
+
+  const stderr = (ancestorCheck.stderr || '').trim();
+  const isMissingObject =
+    ancestorCheck.status === 128 &&
+    /(?:not a valid (?:commit|object) name|bad object)/i.test(stderr);
+  if (ancestorCheck.status === 1 || isMissingObject) {
+    throw new Error(
+      `远端 origin/${branch}（${remoteSha.slice(0, 7)}）包含本地尚未同步的提交，请先执行 git pull（或 git pull --rebase）同步后再发布。`
+    );
+  }
+
+  throw new Error(
+    `校验远端 origin/${branch} 同步状态失败（exit=${ancestorCheck.status ?? ancestorCheck.signal}）${stderr ? `：${stderr}` : ''}`
+  );
 }
 
 function bumpVersion(current, mode) {
@@ -110,6 +164,7 @@ function buildAutoChangelog(origText, targetTag) {
   return { changed: true, nextText, items };
 }
 
+function main() {
 // 桌面端按各自清单发版，避免写入 Chrome 版本或标签。
 const args = process.argv.slice(2).filter((a) => a !== '--');
 if (args.includes('--all')) {
@@ -159,6 +214,7 @@ if (desktopComponents.has(modeArg)) {
       process.exit(0);
     }
     if (branch !== 'master' || status) throw new Error('请在干净的 master 分支上发布。');
+    assertRemoteBranchUpToDate(branch);
     if (localTag || git(['ls-remote', '--tags', 'origin', tagRef])) {
       throw new Error(`标签 ${tag} 已存在，请先核对既有发布记录。`);
     }
@@ -253,6 +309,8 @@ let attemptedStaging = false;
 let committedRelease = false;
 
 try {
+  const currentBranch = git(['branch', '--show-current']);
+  assertRemoteBranchUpToDate(currentBranch);
   if (git(['ls-remote', '--refs', 'origin', tagRef])) {
     throw new Error(`远端标签 ${tag} 已存在，请查看已有发布。`);
   }
@@ -314,4 +372,14 @@ try {
     console.error('已恢复发布前的版本号与 CHANGELOG 文件。');
   }
   process.exit(1);
+}
+}
+
+const currentFile = fileURLToPath(import.meta.url);
+const isMain =
+  Boolean(process.argv[1]) &&
+  resolve(process.argv[1]) === currentFile &&
+  basename(currentFile) === 'release.mjs';
+if (isMain) {
+  main();
 }
