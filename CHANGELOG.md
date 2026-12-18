@@ -1,5 +1,11 @@
 # 更新记录
 
+## v1.2.2
+
+- address PR #9 review feedback across extension, agy-plugin, and macOS
+- circuit-break background tab sync when proxy/Google is unreachable and double first backoff interval
+- add exponential backoff when offline and stop polling on plugin close (#8)
+
 ## v1.2.1
 
 - 反向拉取本机 agy-usage.json，Antigravity 同步复用本地额度缓存
