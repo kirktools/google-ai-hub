@@ -452,6 +452,24 @@ export async function syncAgyUsage({ reason = 'manual', force = false } = {}) {
     };
   }
 
+  if (!force && reason === 'timer' && (cached?.consecutiveFailures || 0) > 0 && cached?.lastAttemptAt) {
+    const timerBackoffMs = computeFailureBackoffMs(
+      cached.consecutiveFailures,
+      cooldownMs * 2,
+      FAILURE_BACKOFF_MAX_MS
+    );
+    const timerNextRetryAt = cached.lastAttemptAt + timerBackoffMs;
+    if (now < timerNextRetryAt) {
+      return {
+        ok: true,
+        skipped: true,
+        code: 'backoff',
+        nextRetryAt: timerNextRetryAt,
+        cached,
+      };
+    }
+  }
+
   if (!force && cached?.lastAttemptAt && now - cached.lastAttemptAt < cooldownMs) {
     return { ok: true, skipped: true, code: 'cooldown', cached };
   }

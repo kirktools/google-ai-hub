@@ -216,44 +216,76 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** 等待指定 tab 加载完成或超时 */
-function waitForTabComplete(tabId: number, timeoutMs: number): Promise<void> {
+/** 识别浏览器网络/代理失败错误页（含断网、代理不可达、连接超时/重置、DNS 失败等场景） */
+function isNetworkErrorTabUrl(url?: string): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  return (
+    lower.startsWith('chrome-error://') ||
+    lower.startsWith('edge-error://') ||
+    lower.startsWith('about:neterror')
+  );
+}
+
+/** 是否为明确的网络/代理不可达错误（单次出现即可熔断本轮剩余站点） */
+function isDefiniteNetworkErrorResult(result: ParsedSiteResult): boolean {
+  if (result.status !== 'fallback') return false;
+  const reason = result.debugInfo?.reason;
+  return reason === 'network_unreachable' || reason === 'network_timeout';
+}
+
+/** 是否属于可能由断网/代理异常导致的失败结果 */
+function isNetworkFailureResult(result: ParsedSiteResult): boolean {
+  if (result.status !== 'fallback') return false;
+  const reason = result.debugInfo?.reason;
+  return (
+    reason === 'network_unreachable' ||
+    reason === 'network_timeout' ||
+    reason === 'content_script_unresponsive' ||
+    reason === 'fallback_tab_sync_interrupted'
+  );
+}
+
+/** 等待指定 tab 加载完成或超时，返回是否在超时前加载完成 */
+function waitForTabComplete(tabId: number, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     let settled = false;
-    const finish = () => {
+    const finish = (completed: boolean) => {
       if (settled) return;
       settled = true;
       chrome.tabs.onUpdated.removeListener(onUpdated);
       clearTimeout(timer);
-      resolve();
+      resolve(completed);
     };
 
     const onUpdated = (updatedTabId: number, info: chrome.tabs.TabChangeInfo) => {
       if (updatedTabId === tabId && info.status === 'complete') {
-        finish();
+        finish(true);
       }
     };
 
-    const timer = setTimeout(finish, timeoutMs);
+    const timer = setTimeout(() => finish(false), timeoutMs);
     chrome.tabs.onUpdated.addListener(onUpdated);
 
     chrome.tabs
       .get(tabId)
       .then((tab) => {
         if (tab.status === 'complete') {
-          finish();
+          finish(true);
         }
       })
-      .catch(finish);
+      .catch(() => finish(false));
   });
 }
 
-/** 向指定 tab 中的 content script 发送提取请求（带指数退避重试，断网时快速退出） */
+/** 向指定 tab 中的 content script 发送提取请求（带指数退避重试，断网或错误页时快速退出） */
 async function requestExtractionFromTab(
   tabId: number,
   benefitId: SyncableBenefitId
 ): Promise<ParsedSiteResult> {
   const maxAttempts = 4;
+  let detectedNetworkUnreachable = false;
+
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const response = (await chrome.tabs.sendMessage(tabId, {
@@ -266,10 +298,15 @@ async function requestExtractionFromTab(
       }
     } catch {
       if (isNavigatorOffline()) {
+        detectedNetworkUnreachable = true;
         break;
       }
       try {
         const tab = await chrome.tabs.get(tabId);
+        if (isNetworkErrorTabUrl(tab.url)) {
+          detectedNetworkUnreachable = true;
+          break;
+        }
         if (tab.url && tab.url.toLowerCase().includes('accounts.google.com')) {
           return {
             benefitId,
@@ -290,9 +327,25 @@ async function requestExtractionFromTab(
   let finalHost = 'unknown';
   try {
     const tab = await chrome.tabs.get(tabId);
+    if (isNetworkErrorTabUrl(tab.url)) {
+      detectedNetworkUnreachable = true;
+    }
     if (tab.url) finalHost = new URL(tab.url).hostname;
   } catch {
     // ignore
+  }
+
+  if (detectedNetworkUnreachable) {
+    return {
+      benefitId,
+      status: 'fallback',
+      metrics: {},
+      debugInfo: {
+        host: finalHost,
+        reason: 'network_unreachable',
+      },
+      message: '无法连接 Google 服务，请检查网络或代理连接',
+    };
   }
 
   return {
@@ -397,9 +450,25 @@ async function syncSiteInReusableTab(
       throw new Error('无法创建后台标签页');
     }
 
-    await waitForTabComplete(tabId, Math.floor(SINGLE_TAB_TIMEOUT_MS * 0.65));
+    const tabCompleted = await waitForTabComplete(tabId, Math.floor(SINGLE_TAB_TIMEOUT_MS * 0.65));
 
     const currentTab = await chrome.tabs.get(tabId);
+    if (isNetworkErrorTabUrl(currentTab.url) || !tabCompleted) {
+      return {
+        tabId,
+        result: {
+          benefitId,
+          status: 'fallback',
+          metrics: {},
+          debugInfo: {
+            host: new URL(url).hostname,
+            reason: isNetworkErrorTabUrl(currentTab.url) ? 'network_unreachable' : 'network_timeout',
+          },
+          message: '无法连接 Google 服务，请检查网络或代理连接',
+        },
+      };
+    }
+
     if (currentTab.url && currentTab.url.toLowerCase().includes('accounts.google.com')) {
       return {
         tabId,
@@ -415,10 +484,11 @@ async function syncSiteInReusableTab(
     await sleep(800);
     let result = await requestExtractionFromTab(tabId, benefitId);
 
-    // 临时后台页偶尔会停在空面板，重新加载同一标签页一次（断网时不重试）。
+    // 临时后台页偶尔会停在空面板，重新加载同一标签页一次（断网或代理不可达时不重试）。
     const reason = result.debugInfo?.reason;
     if (
       !isNavigatorOffline() &&
+      !isDefiniteNetworkErrorResult(result) &&
       benefitId === 'antigravity' &&
       result.status === 'fallback' &&
       (reason === 'fallback_quota_rpc_empty' ||
@@ -426,14 +496,46 @@ async function syncSiteInReusableTab(
         reason === 'fallback_app_not_mounted')
     ) {
       await chrome.tabs.reload(tabId);
-      await waitForTabComplete(tabId, Math.floor(SINGLE_TAB_TIMEOUT_MS * 0.65));
+      const reloadCompleted = await waitForTabComplete(tabId, Math.floor(SINGLE_TAB_TIMEOUT_MS * 0.65));
+      const reloadedTab = await chrome.tabs.get(tabId);
+      if (isNetworkErrorTabUrl(reloadedTab.url) || !reloadCompleted) {
+        return {
+          tabId,
+          result: {
+            benefitId,
+            status: 'fallback',
+            metrics: {},
+            debugInfo: {
+              host: new URL(url).hostname,
+              reason: isNetworkErrorTabUrl(reloadedTab.url) ? 'network_unreachable' : 'network_timeout',
+            },
+            message: '无法连接 Google 服务，请检查网络或代理连接',
+          },
+        };
+      }
       result = await requestExtractionFromTab(tabId, benefitId);
     }
 
     // 如果解析器返回了二级精准数据页（例如 Cloud /billing -> /billing/<ID>/credits/all），自动在同标签页跟进一次
     if (result.redirectUrl) {
       await chrome.tabs.update(tabId, { url: result.redirectUrl, active: false });
-      await waitForTabComplete(tabId, Math.floor(SINGLE_TAB_TIMEOUT_MS * 0.75));
+      const redirectCompleted = await waitForTabComplete(tabId, Math.floor(SINGLE_TAB_TIMEOUT_MS * 0.75));
+      const redirectedTab = await chrome.tabs.get(tabId);
+      if (isNetworkErrorTabUrl(redirectedTab.url) || !redirectCompleted) {
+        return {
+          tabId,
+          result: {
+            benefitId,
+            status: 'fallback',
+            metrics: {},
+            debugInfo: {
+              host: new URL(result.redirectUrl).hostname,
+              reason: isNetworkErrorTabUrl(redirectedTab.url) ? 'network_unreachable' : 'network_timeout',
+            },
+            message: '无法连接 Google 服务，请检查网络或代理连接',
+          },
+        };
+      }
       await sleep(2200);
       result = await requestExtractionFromTab(tabId, benefitId);
     }
@@ -459,7 +561,8 @@ async function computeNextAutoSyncBackoff(
 ): Promise<{ autoSyncConsecutiveFailures: number; autoSyncNextRetryAt: number }> {
   const state = existingState ?? (await loadState());
   const nextFailures = Math.min(16, (state.syncProgress.autoSyncConsecutiveFailures ?? 0) + 1);
-  const baseMs = Math.max(60, state.settings.autoSyncIntervalMinutes || 60) * 60_000;
+  // 第 1 次失败即退避至常规间隔的 2 倍（如 60m -> 2h -> 4h -> 8h -> 16h -> 24h），确保真正跳过下一次定时轮询
+  const baseMs = Math.max(60, state.settings.autoSyncIntervalMinutes || 60) * 60_000 * 2;
   const backoffMs = computeExponentialBackoffMs(nextFailures, baseMs, AUTO_SYNC_MAX_BACKOFF_MS);
   return {
     autoSyncConsecutiveFailures: nextFailures,
@@ -486,7 +589,11 @@ async function runSyncQueue(
 
   let reusableTabId: number | undefined;
   let syncedCount = 0;
-  let failedCount = 0;
+  let webAttemptedCount = 0;
+  let webSyncedCount = 0;
+  let webNetworkFailCount = 0;
+  let consecutiveNetworkFailures = 0;
+  let abortedDueToNetwork = false;
 
   try {
     const startedAt = Date.now();
@@ -506,7 +613,9 @@ async function runSyncQueue(
     for (let i = 0; i < targets.length; i++) {
       if (activeSyncGeneration !== myGeneration) return;
       if (trigger === 'auto' && isNavigatorOffline()) {
-        failedCount += 1;
+        webAttemptedCount += 1;
+        webNetworkFailCount += 1;
+        abortedDueToNetwork = true;
         break;
       }
       const targetId = targets[i];
@@ -541,24 +650,44 @@ async function runSyncQueue(
       }
 
       if (!syncedFromLocalAgy) {
+        webAttemptedCount += 1;
         // Antigravity 只在扩展自己的临时标签页打开用量弹层。
         const existingResult =
           targetId === 'antigravity' ? null : await tryExtractFromExistingTab(targetId);
         if (activeSyncGeneration !== myGeneration) return;
 
+        let finalResult: ParsedSiteResult;
         if (existingResult) {
-          if (existingResult.status === 'synced') syncedCount += 1;
-          else if (existingResult.status === 'fallback') failedCount += 1;
+          finalResult = existingResult;
           const { accountChanged } = await applyParsedSiteResult(existingResult);
           if (accountChanged) await clearDesktopSnapshot();
         } else {
           const { result, tabId } = await syncSiteInReusableTab(targetId, reusableTabId);
           reusableTabId = tabId;
           if (activeSyncGeneration !== myGeneration) return;
-          if (result.status === 'synced') syncedCount += 1;
-          else if (result.status === 'fallback') failedCount += 1;
+          finalResult = result;
           const { accountChanged } = await applyParsedSiteResult(result);
           if (accountChanged) await clearDesktopSnapshot();
+        }
+
+        if (finalResult.status === 'synced') {
+          syncedCount += 1;
+          webSyncedCount += 1;
+          consecutiveNetworkFailures = 0;
+        } else if (isNetworkFailureResult(finalResult)) {
+          webNetworkFailCount += 1;
+          consecutiveNetworkFailures += 1;
+          // 明确检测到断网/代理不可达（如 chrome-error:// 或加载超时），或连续 2 个站点均网络无响应时，
+          // 立即熔断剩余 Google 站点，不再逐一打开后台标签页反复请求
+          if (isDefiniteNetworkErrorResult(finalResult) || consecutiveNetworkFailures >= 2) {
+            abortedDueToNetwork = true;
+            if (activeSyncGeneration === myGeneration) {
+              activeSyncTarget = undefined;
+            }
+            break;
+          }
+        } else {
+          consecutiveNetworkFailures = 0;
         }
       }
       if (activeSyncGeneration === myGeneration) {
@@ -573,13 +702,15 @@ async function runSyncQueue(
     if (activeSyncGeneration !== myGeneration) return;
 
     const finishedAt = Date.now();
+    const allWebFailed =
+      webAttemptedCount > 0 && webSyncedCount === 0 && webNetworkFailCount > 0;
     let backoffPatch: Partial<HubStorageState['syncProgress']> = {};
-    if (syncedCount > 0) {
+    if (webSyncedCount > 0) {
       backoffPatch = {
         autoSyncConsecutiveFailures: 0,
         autoSyncNextRetryAt: null,
       };
-    } else if (trigger === 'auto' && failedCount > 0) {
+    } else if ((trigger === 'auto' || abortedDueToNetwork) && allWebFailed) {
       backoffPatch = await computeNextAutoSyncBackoff(finishedAt);
     }
 
@@ -589,16 +720,18 @@ async function runSyncQueue(
       currentStep: targets.length,
       totalSteps: targets.length,
       currentTargetId: null,
-      currentLabel: '同步完成',
+      currentLabel: abortedDueToNetwork ? '网络或代理不可达，已暂停本轮同步' : '同步完成',
       startedAt: null,
       updatedAt: finishedAt,
-      lastSyncedAt: finishedAt,
+      ...(syncedCount > 0 || !allWebFailed ? { lastSyncedAt: finishedAt } : {}),
       // 仅用户手动点击「一键同步」才进入冷却；定时后台自动同步不锁死手动按钮
       ...(mode === 'all' && trigger === 'manual'
         ? { lastCooldownUntil: finishedAt + SYNC_COOLDOWN_MS }
         : {}),
       ...backoffPatch,
-      lastError: undefined,
+      lastError: abortedDueToNetwork
+        ? '无法连接 Google 服务，请检查网络或代理连接'
+        : undefined,
     });
 
     // 同步完成后若已开启桌面共享，静默推送白名单快照（失败绝不阻断同步结果）
@@ -708,6 +841,18 @@ chrome.runtime.onMessage.addListener(
           }
 
           const now = Date.now();
+          if (message.automatic && !message.force) {
+            const nextRetryAt = state.syncProgress.autoSyncNextRetryAt ?? null;
+            if (nextRetryAt !== null && now < nextRetryAt) {
+              sendResponse({
+                ok: false,
+                error: '网络或代理异常退避中，请稍后重试或手动点击同步',
+                cooldownRemainingMs: nextRetryAt - now,
+              });
+              return;
+            }
+          }
+
           const cooldownUntil = state.syncProgress.lastCooldownUntil ?? 0;
           if (!message.force && cooldownUntil > now) {
             sendResponse({

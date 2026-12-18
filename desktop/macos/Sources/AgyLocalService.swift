@@ -224,6 +224,14 @@ enum AgyLocalService {
             return AgySyncOutcome(ok: true, skipped: true, code: "backoff")
         }
 
+        if !force, reason == .timer, let failures = cached?.consecutiveFailures, failures > 0, let lastAttempt = cached?.lastAttemptAt {
+            let exponent = min(failures - 1, 16)
+            let timerBackoffMs = min(cooldownMs * 2.0 * pow(2.0, Double(exponent)), failureBackoffMaxSec * 1000.0)
+            if nowMs < (lastAttempt + timerBackoffMs) {
+                return AgySyncOutcome(ok: true, skipped: true, code: "backoff")
+            }
+        }
+
         if !force, let lastAttempt = cached?.lastAttemptAt, (nowMs - lastAttempt) < cooldownMs {
             return AgySyncOutcome(ok: true, skipped: true, code: "cooldown")
         }

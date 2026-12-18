@@ -275,7 +275,7 @@ export async function checkForUpdate(force = false): Promise<UpdateCheckResult |
     let fetched = await fetchFromVersionsManifest(controller.signal, force).catch(
       () => null
     );
-    if (!fetched && !isNavigatorOffline()) {
+    if (!fetched && !isNavigatorOffline() && !controller.signal.aborted) {
       fetched = await fetchFromGithubReleasesFallback(controller.signal);
     }
 
