@@ -217,6 +217,9 @@ final class SnapshotStore: ObservableObject {
         guard config.preferLocalAgyCli else { return }
         let cached = AgyLocalService.readCachedUsage(in: snapshotDirURL)
         let nowMs = Date().timeIntervalSince1970 * 1000.0
+        if let nextRetryAt = cached?.nextRetryAt, nowMs < nextRetryAt {
+            return
+        }
         let intervalMs = Double(config.refreshIntervalMinutes) * 60.0 * 1000.0
         if let lastAttempt = cached?.lastAttemptAt, (nowMs - lastAttempt) < intervalMs {
             return

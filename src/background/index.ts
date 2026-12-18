@@ -25,7 +25,9 @@ import type {
 } from '../shared/types';
 import {
   buildAccountUrl,
+  computeExponentialBackoffMs,
   detectBenefitIdFromUrl,
+  isNavigatorOffline,
   SINGLE_TAB_TIMEOUT_MS,
   SYNC_COOLDOWN_MS,
 } from '../shared/utils';
@@ -34,6 +36,8 @@ const AUTO_SYNC_ALARM_NAME = 'google_ai_hub_auto_sync';
 const MAX_RECENT_SYNC_TAB_IDS = 8;
 /** 本机 agy-usage.json 在该时长内视为新鲜，批量/定时同步时直接复用免开后台标签页 */
 const LOCAL_AGY_FRESH_MS = 10 * 60 * 1000;
+/** 后台自动同步断网/全失败时指数退避上限：24 小时 */
+const AUTO_SYNC_MAX_BACKOFF_MS = 24 * 60 * 60 * 1000;
 
 let isSyncLocked = false;
 let isSyncStarting = false;
@@ -244,7 +248,7 @@ function waitForTabComplete(tabId: number, timeoutMs: number): Promise<void> {
   });
 }
 
-/** 向指定 tab 中的 content script 发送提取请求（带重试，防止刚加载完脚本未就绪） */
+/** 向指定 tab 中的 content script 发送提取请求（带指数退避重试，断网时快速退出） */
 async function requestExtractionFromTab(
   tabId: number,
   benefitId: SyncableBenefitId
@@ -261,6 +265,9 @@ async function requestExtractionFromTab(
         return response.data;
       }
     } catch {
+      if (isNavigatorOffline()) {
+        break;
+      }
       try {
         const tab = await chrome.tabs.get(tabId);
         if (tab.url && tab.url.toLowerCase().includes('accounts.google.com')) {
@@ -275,7 +282,9 @@ async function requestExtractionFromTab(
         break;
       }
     }
-    await sleep(900);
+    if (attempt < maxAttempts) {
+      await sleep(450 * 2 ** (attempt - 1));
+    }
   }
 
   let finalHost = 'unknown';
@@ -406,9 +415,10 @@ async function syncSiteInReusableTab(
     await sleep(800);
     let result = await requestExtractionFromTab(tabId, benefitId);
 
-    // 临时后台页偶尔会停在空面板，重新加载同一标签页一次。
+    // 临时后台页偶尔会停在空面板，重新加载同一标签页一次（断网时不重试）。
     const reason = result.debugInfo?.reason;
     if (
+      !isNavigatorOffline() &&
       benefitId === 'antigravity' &&
       result.status === 'fallback' &&
       (reason === 'fallback_quota_rpc_empty' ||
@@ -443,16 +453,40 @@ async function syncSiteInReusableTab(
   }
 }
 
+async function computeNextAutoSyncBackoff(
+  nowMs = Date.now(),
+  existingState?: HubStorageState
+): Promise<{ autoSyncConsecutiveFailures: number; autoSyncNextRetryAt: number }> {
+  const state = existingState ?? (await loadState());
+  const nextFailures = Math.min(16, (state.syncProgress.autoSyncConsecutiveFailures ?? 0) + 1);
+  const baseMs = Math.max(60, state.settings.autoSyncIntervalMinutes || 60) * 60_000;
+  const backoffMs = computeExponentialBackoffMs(nextFailures, baseMs, AUTO_SYNC_MAX_BACKOFF_MS);
+  return {
+    autoSyncConsecutiveFailures: nextFailures,
+    autoSyncNextRetryAt: nowMs + backoffMs,
+  };
+}
+
 async function runSyncQueue(
   targets: SyncableBenefitId[],
   mode: 'all' | 'single',
   trigger: 'manual' | 'auto' = 'manual'
 ): Promise<void> {
   if (isSyncLocked) return;
+
+  // 定时自动同步在明确断网时直接跳过并指数退避，绝不创建后台标签页反复请求
+  if (trigger === 'auto' && isNavigatorOffline()) {
+    const backoff = await computeNextAutoSyncBackoff(Date.now());
+    await updateSyncProgress(backoff);
+    return;
+  }
+
   const myGeneration = ++activeSyncGeneration;
   isSyncLocked = true;
 
   let reusableTabId: number | undefined;
+  let syncedCount = 0;
+  let failedCount = 0;
 
   try {
     const startedAt = Date.now();
@@ -471,6 +505,10 @@ async function runSyncQueue(
 
     for (let i = 0; i < targets.length; i++) {
       if (activeSyncGeneration !== myGeneration) return;
+      if (trigger === 'auto' && isNavigatorOffline()) {
+        failedCount += 1;
+        break;
+      }
       const targetId = targets[i];
       const meta = BENEFIT_CATALOG[targetId];
       activeSyncTarget = targetId;
@@ -498,6 +536,7 @@ async function runSyncQueue(
           localRes.fetchedAt !== null && Date.now() - localRes.fetchedAt <= LOCAL_AGY_FRESH_MS;
         if (localRes.ok && isFresh && (mode === 'all' || localRes.updated)) {
           syncedFromLocalAgy = true;
+          syncedCount += 1;
         }
       }
 
@@ -508,12 +547,16 @@ async function runSyncQueue(
         if (activeSyncGeneration !== myGeneration) return;
 
         if (existingResult) {
+          if (existingResult.status === 'synced') syncedCount += 1;
+          else if (existingResult.status === 'fallback') failedCount += 1;
           const { accountChanged } = await applyParsedSiteResult(existingResult);
           if (accountChanged) await clearDesktopSnapshot();
         } else {
           const { result, tabId } = await syncSiteInReusableTab(targetId, reusableTabId);
           reusableTabId = tabId;
           if (activeSyncGeneration !== myGeneration) return;
+          if (result.status === 'synced') syncedCount += 1;
+          else if (result.status === 'fallback') failedCount += 1;
           const { accountChanged } = await applyParsedSiteResult(result);
           if (accountChanged) await clearDesktopSnapshot();
         }
@@ -530,6 +573,16 @@ async function runSyncQueue(
     if (activeSyncGeneration !== myGeneration) return;
 
     const finishedAt = Date.now();
+    let backoffPatch: Partial<HubStorageState['syncProgress']> = {};
+    if (syncedCount > 0) {
+      backoffPatch = {
+        autoSyncConsecutiveFailures: 0,
+        autoSyncNextRetryAt: null,
+      };
+    } else if (trigger === 'auto' && failedCount > 0) {
+      backoffPatch = await computeNextAutoSyncBackoff(finishedAt);
+    }
+
     await updateSyncProgress({
       running: false,
       mode: null,
@@ -544,6 +597,7 @@ async function runSyncQueue(
       ...(mode === 'all' && trigger === 'manual'
         ? { lastCooldownUntil: finishedAt + SYNC_COOLDOWN_MS }
         : {}),
+      ...backoffPatch,
       lastError: undefined,
     });
 
@@ -551,13 +605,17 @@ async function runSyncQueue(
     void pushDesktopSnapshot(false).catch(() => {});
   } catch (err) {
     if (activeSyncGeneration === myGeneration) {
+      const now = Date.now();
+      const backoffPatch =
+        trigger === 'auto' ? await computeNextAutoSyncBackoff(now) : {};
       await updateSyncProgress({
         running: false,
         mode: null,
         currentTargetId: null,
         currentLabel: '',
         startedAt: null,
-        updatedAt: Date.now(),
+        updatedAt: now,
+        ...backoffPatch,
         lastError: err instanceof Error ? err.message : '同步过程发生异常',
       });
     }
@@ -696,21 +754,44 @@ chrome.runtime.onMessage.addListener(
   }
 );
 
-// 低频定时同步触发
+// 低频定时同步触发（断网或退避期内跳过，避免无效唤醒与频繁请求）
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== AUTO_SYNC_ALARM_NAME) return;
   if (isSyncStarting) return;
   isSyncStarting = true;
   void reconcileStaleSyncProgress()
-    .then((state) => {
+    .then(async (state) => {
       if (isSyncLocked || state.syncProgress.running) return;
       if (state.settings.autoSyncIntervalMinutes < 60) return;
+
+      const now = Date.now();
+      const nextRetryAt = state.syncProgress.autoSyncNextRetryAt ?? null;
+      if (nextRetryAt !== null && now < nextRetryAt) {
+        return;
+      }
+
+      if (isNavigatorOffline()) {
+        const backoff = await computeNextAutoSyncBackoff(now, state);
+        await updateSyncProgress(backoff);
+        return;
+      }
+
       void runSyncQueue(QUICK_SYNC_QUEUE, 'all', 'auto');
     })
     .finally(() => {
       isSyncStarting = false;
     });
 });
+
+// 网络恢复在线时立即清空自动同步退避计数，允许下次定时/手动正常同步
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('online', () => {
+    void updateSyncProgress({
+      autoSyncConsecutiveFailures: 0,
+      autoSyncNextRetryAt: null,
+    }).catch(() => {});
+  });
+}
 
 // 当用户在设置页修改定时同步间隔或展示偏好时，同步闹钟与桌面快照
 chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -719,6 +800,15 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   const prev = normalizeState(changes[STORAGE_KEY].oldValue);
   if (next.settings.autoSyncIntervalMinutes !== prev.settings.autoSyncIntervalMinutes) {
     void syncAutoAlarmSchedule(next.settings.autoSyncIntervalMinutes);
+    if (
+      (next.syncProgress.autoSyncConsecutiveFailures ?? 0) > 0 ||
+      next.syncProgress.autoSyncNextRetryAt !== null
+    ) {
+      void updateSyncProgress({
+        autoSyncConsecutiveFailures: 0,
+        autoSyncNextRetryAt: null,
+      }).catch(() => {});
+    }
   }
   const displayChanged =
     next.settings.progressBarMode !== prev.settings.progressBarMode ||

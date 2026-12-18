@@ -495,6 +495,10 @@
           if (msg.error) reject(new Error(msg.error.message || 'RPC error'));
           else resolve(msg.result);
         }
+        if (msg.method === 'ui/notifications/teardown') {
+          handlePanelClose();
+          return;
+        }
         if (msg.method === 'ui/notifications/tool-result') {
           try {
             const text = msg.params?.content?.[0]?.text;
@@ -805,14 +809,19 @@
       }
 
       async function loadSnapshot() {
+        if (isPanelClosed) return;
         try {
           const result = await callHost('tools/call', {
             name: 'read_desktop_snapshot',
             arguments: { mode: currentMode },
           });
+          if (isPanelClosed) return;
+          pollFailureCount = 0;
           const text = result?.content?.[0]?.text;
           renderPayload(text ? JSON.parse(text) : null);
         } catch (err) {
+          if (isPanelClosed) return;
+          pollFailureCount = Math.min(16, pollFailureCount + 1);
           snapshotMissing = false;
           rootEl.innerHTML = `<div class="card empty">读取本地快照失败：${escapeHtml(err.message)}</div>`;
         }
@@ -1031,22 +1040,57 @@
         });
       });
 
-      // 可见时低频自动重读（空闲 30 秒，AGY 运行中 5 秒以更快同步呼吸态）；隐藏时完全暂停
-      let lastPollAt = Date.now();
-      setInterval(() => {
-        if (document.visibilityState !== 'visible') return;
-        const intervalMs = isAgyRunning ? 5000 : 30000;
-        if (Date.now() - lastPollAt >= intervalMs) {
-          lastPollAt = Date.now();
-          void loadSnapshot();
+      // 仅在面板可见且未关闭时低频重读（空闲 30 秒，AGY 运行中 5 秒）；
+      // 隐藏或关闭后立即停止定时器，请求连续失败时指数退避（上限 5 分钟）。
+      const MAX_POLL_BACKOFF_MS = 5 * 60 * 1000;
+      let pollTimer = null;
+      let isPanelClosed = false;
+      let pollFailureCount = 0;
+
+      function stopPolling() {
+        if (pollTimer !== null) {
+          clearTimeout(pollTimer);
+          pollTimer = null;
         }
-      }, 2500);
+      }
+
+      function scheduleNextPoll() {
+        stopPolling();
+        if (isPanelClosed || document.visibilityState !== 'visible') return;
+        const baseMs = isAgyRunning ? 5000 : 30000;
+        const delayMs =
+          pollFailureCount > 0
+            ? Math.min(baseMs * 2 ** Math.min(pollFailureCount, 5), MAX_POLL_BACKOFF_MS)
+            : baseMs;
+        pollTimer = setTimeout(() => {
+          pollTimer = null;
+          if (isPanelClosed || document.visibilityState !== 'visible') return;
+          void loadSnapshot().finally(scheduleNextPoll);
+        }, delayMs);
+      }
+
+      function handlePanelClose() {
+        isPanelClosed = true;
+        stopPolling();
+      }
 
       document.addEventListener('visibilitychange', () => {
+        if (isPanelClosed) return;
         if (document.visibilityState === 'visible') {
+          pollFailureCount = 0;
           void refreshBinding();
-          void loadSnapshot();
+          void loadSnapshot().finally(scheduleNextPoll);
+        } else {
+          stopPolling();
         }
+      });
+
+      window.addEventListener('pagehide', handlePanelClose);
+      window.addEventListener('beforeunload', handlePanelClose);
+      window.addEventListener('online', () => {
+        if (isPanelClosed || document.visibilityState !== 'visible') return;
+        pollFailureCount = 0;
+        void loadSnapshot().finally(scheduleNextPoll);
       });
 
       void callHost('ui/initialize', {
@@ -1055,12 +1099,18 @@
         protocolVersion: '2026-01-26',
       })
         .then(() => {
+          if (isPanelClosed) return;
           window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized' }, '*');
           void checkUpdate(false);
           void refreshBinding();
           return loadSnapshot();
         })
-        .catch(() => loadSnapshot());
+        .catch(() => {
+          if (!isPanelClosed) return loadSnapshot();
+        })
+        .finally(() => {
+          scheduleNextPoll();
+        });
     </script>
   </body>
 </html>

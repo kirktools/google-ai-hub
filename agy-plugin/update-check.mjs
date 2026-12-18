@@ -2,6 +2,7 @@ const MANIFEST_URL = 'https://kirktools.github.io/google-ai-hub/versions.json';
 const RELEASE_ROOT = 'https://github.com/kirktools/google-ai-hub/releases';
 const GITHUB_INSTALL_CMD = 'agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin';
 const CACHE_TTL = 12 * 60 * 60 * 1000;
+const FAILURE_BACKOFF_BASE_MS = 5 * 60 * 1000;
 const VERSION_PATTERN = /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/;
 
 export function createUpdateChecker(getCurrentVersion, fetchManifest = fetch) {
@@ -9,6 +10,8 @@ export function createUpdateChecker(getCurrentVersion, fetchManifest = fetch) {
     typeof getCurrentVersion === 'function' ? getCurrentVersion : () => String(getCurrentVersion || '0.0.0');
   let cache;
   let pending;
+  let consecutiveFailures = 0;
+  let nextRetryAt = 0;
 
   async function readManifest(force, currentVersion) {
     const url = new URL(MANIFEST_URL);
@@ -50,14 +53,26 @@ export function createUpdateChecker(getCurrentVersion, fetchManifest = fetch) {
     if (cache && cache.currentVersion !== currentVersion) {
       cache = undefined;
     }
-    if (!force && cache && Date.now() - cache.checkedAt < CACHE_TTL) return cache.result;
+    const now = Date.now();
+    if (!force && cache && now - cache.checkedAt < CACHE_TTL) return cache.result;
+    if (!force && nextRetryAt > 0 && now < nextRetryAt) {
+      return cache?.result || { currentVersion, status: 'error' };
+    }
     pending ??= readManifest(force, currentVersion).then(result => {
+      consecutiveFailures = 0;
+      nextRetryAt = 0;
       cache = { currentVersion, result, checkedAt: Date.now() };
       return result;
     }).finally(() => { pending = undefined; });
     try {
       return await pending;
     } catch {
+      consecutiveFailures = Math.min(16, consecutiveFailures + 1);
+      const backoffMs = Math.min(
+        FAILURE_BACKOFF_BASE_MS * 2 ** (consecutiveFailures - 1),
+        CACHE_TTL
+      );
+      nextRetryAt = Date.now() + backoffMs;
       return (!force && cache?.result) || { currentVersion, status: 'error' };
     }
   };

@@ -24,12 +24,29 @@ export const DEFAULT_REFRESH_INTERVAL_MINUTES = 30;
 export const HOOK_COOLDOWN_MS = 3 * 60 * 1000;
 export const MANUAL_COOLDOWN_MS = 30 * 1000;
 export const ACTIVITY_TTL_MS = 10 * 60 * 1000;
+export const FAILURE_BACKOFF_BASE_MS = 5 * 60 * 1000;
+export const FAILURE_BACKOFF_MAX_MS = 4 * 60 * 60 * 1000;
 const LOCK_TTL_MS = 45 * 1000;
 const EXEC_TIMEOUT_MS = 30 * 1000;
 const WINDOW_DURATION_MS = {
   '5h': 5 * 60 * 60 * 1000,
   weekly: 7 * 24 * 60 * 60 * 1000,
 };
+
+/** 连续失败指数退避（第 1 次 5 分钟，之后翻倍，上限 4 小时） */
+export function computeFailureBackoffMs(
+  consecutiveFailures,
+  baseMs = FAILURE_BACKOFF_BASE_MS,
+  maxMs = FAILURE_BACKOFF_MAX_MS
+) {
+  if (!Number.isFinite(consecutiveFailures) || consecutiveFailures <= 0) {
+    return 0;
+  }
+  const safeBase = Math.max(0, baseMs);
+  const safeMax = Math.max(safeBase, maxMs);
+  const exponent = Math.min(Math.floor(consecutiveFailures) - 1, 16);
+  return Math.min(safeBase * 2 ** exponent, safeMax);
+}
 
 export function getDataDir() {
   if (process.env.GOOGLE_AI_HUB_DATA_DIR) {
@@ -344,6 +361,8 @@ export function parseAgyUsageJson(stdout, fetchedAt = Date.now()) {
     fetchedAt,
     lastAttemptAt: fetchedAt,
     lastErrorCode: null,
+    consecutiveFailures: 0,
+    nextRetryAt: null,
     platform: {
       id: 'antigravity',
       title: 'Google Antigravity',
@@ -376,14 +395,28 @@ export function readCachedAgyUsage() {
 function recordFailureMetadata(errorCode) {
   const existing = readCachedAgyUsage();
   const now = Date.now();
+  const prevFailures =
+    typeof existing?.consecutiveFailures === 'number' && Number.isFinite(existing.consecutiveFailures)
+      ? Math.max(0, Math.floor(existing.consecutiveFailures))
+      : 0;
+  const consecutiveFailures = Math.min(16, prevFailures + 1);
+  const nextRetryAt = now + computeFailureBackoffMs(consecutiveFailures);
   const next = existing
-    ? { ...existing, lastAttemptAt: now, lastErrorCode: errorCode }
+    ? {
+        ...existing,
+        lastAttemptAt: now,
+        lastErrorCode: errorCode,
+        consecutiveFailures,
+        nextRetryAt,
+      }
     : {
         schemaVersion: 1,
         source: 'agy_cli',
         fetchedAt: null,
         lastAttemptAt: now,
         lastErrorCode: errorCode,
+        consecutiveFailures,
+        nextRetryAt,
         platform: null,
       };
   try {
@@ -408,6 +441,16 @@ export async function syncAgyUsage({ reason = 'manual', force = false } = {}) {
       : reason === 'timer'
         ? config.refreshIntervalMinutes * 60 * 1000
         : MANUAL_COOLDOWN_MS;
+
+  if (!force && cached?.nextRetryAt && now < cached.nextRetryAt) {
+    return {
+      ok: true,
+      skipped: true,
+      code: 'backoff',
+      nextRetryAt: cached.nextRetryAt,
+      cached,
+    };
+  }
 
   if (!force && cached?.lastAttemptAt && now - cached.lastAttemptAt < cooldownMs) {
     return { ok: true, skipped: true, code: 'cooldown', cached };

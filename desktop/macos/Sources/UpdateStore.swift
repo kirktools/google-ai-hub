@@ -59,6 +59,9 @@ final class UpdateStore: ObservableObject {
     private let cacheKey = "macosUpdateCacheV1"
     private let dismissedKey = "macosDismissedUpdateVersion"
     private let cacheTTL: TimeInterval = 12 * 60 * 60
+    private let failureBackoffBase: TimeInterval = 5 * 60
+    private var consecutiveFailures = 0
+    private var nextRetryAt: Date?
 
     var availableRelease: MacUpdateRelease? {
         guard let release, release.isNewer(than: currentVersion) else { return nil }
@@ -82,9 +85,14 @@ final class UpdateStore: ObservableObject {
 
     func check(force: Bool = false) async {
         guard !isChecking, !isInstalling else { return }
-        if !force, let cache = cached(), Date().timeIntervalSince(cache.checkedAt) < cacheTTL {
-            release = cache.release
-            return
+        if !force {
+            if let cache = cached(), Date().timeIntervalSince(cache.checkedAt) < cacheTTL {
+                release = cache.release
+                return
+            }
+            if let nextRetryAt, Date() < nextRetryAt {
+                return
+            }
         }
 
         isChecking = true
@@ -108,6 +116,8 @@ final class UpdateStore: ObservableObject {
                 throw CheckError.invalidResponse
             }
 
+            consecutiveFailures = 0
+            nextRetryAt = nil
             release = manifest.macos
             defaults.set(try JSONEncoder().encode(Cache(release: release, checkedAt: Date())), forKey: cacheKey)
             if availableRelease == nil {
@@ -117,7 +127,12 @@ final class UpdateStore: ObservableObject {
                 defaults.removeObject(forKey: dismissedKey)
             }
         } catch {
-            if !Task.isCancelled { message = "检查更新失败，请稍后重试。" }
+            if !Task.isCancelled {
+                consecutiveFailures = min(16, consecutiveFailures + 1)
+                let delay = min(failureBackoffBase * pow(2.0, Double(consecutiveFailures - 1)), cacheTTL)
+                nextRetryAt = Date().addingTimeInterval(delay)
+                message = "检查更新失败，请稍后重试。"
+            }
         }
     }
 

@@ -45,16 +45,53 @@ function readPluginVersion() {
 }
 const checkPluginUpdate = createUpdateChecker(readPluginVersion);
 
+let backgroundInitTimer = null;
+let backgroundPollInterval = null;
+let isShuttingDown = false;
+
+function stopBackgroundAgyTimer() {
+  if (backgroundInitTimer) {
+    clearTimeout(backgroundInitTimer);
+    backgroundInitTimer = null;
+  }
+  if (backgroundPollInterval) {
+    clearInterval(backgroundPollInterval);
+    backgroundPollInterval = null;
+  }
+}
+
 function startBackgroundAgyTimer() {
-  if (DEFAULT_MOCK) return;
+  if (DEFAULT_MOCK || isShuttingDown) return;
+  stopBackgroundAgyTimer();
+  const config = readLocalAgyConfig();
+  if (!config.preferLocalAgyCli) return;
   const tick = () => {
-    const config = readLocalAgyConfig();
-    if (!config.preferLocalAgyCli) return;
+    if (isShuttingDown) {
+      stopBackgroundAgyTimer();
+      return;
+    }
+    const latest = readLocalAgyConfig();
+    if (!latest.preferLocalAgyCli) {
+      stopBackgroundAgyTimer();
+      return;
+    }
     void syncAgyUsage({ reason: 'timer', force: false }).catch(() => {});
   };
   // 启动后延迟 2 秒异步检查一次，不阻塞 MCP 握手
-  setTimeout(tick, 2000).unref();
-  setInterval(tick, 60 * 1000).unref();
+  backgroundInitTimer = setTimeout(() => {
+    backgroundInitTimer = null;
+    tick();
+  }, 2000);
+  backgroundInitTimer.unref();
+  backgroundPollInterval = setInterval(tick, 60 * 1000);
+  backgroundPollInterval.unref();
+}
+
+function shutdownServer(exitCode = 0) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  stopBackgroundAgyTimer();
+  process.exit(exitCode);
 }
 
 function getInstalledBridgeHostPath() {
@@ -723,7 +760,9 @@ async function handleRequest(req) {
           typeof args.refreshIntervalMinutes === 'number' ? args.refreshIntervalMinutes : undefined,
       });
       if (next.preferLocalAgyCli && !DEFAULT_MOCK) {
-        void syncAgyUsage({ reason: 'timer', force: false }).catch(() => {});
+        startBackgroundAgyTimer();
+      } else {
+        stopBackgroundAgyTimer();
       }
       return sendJsonRpc({
         jsonrpc: '2.0',
@@ -739,6 +778,19 @@ async function handleRequest(req) {
       id,
       error: { code: -32601, message: `Unknown tool: ${toolName}` },
     });
+  }
+
+  if (method === 'shutdown') {
+    stopBackgroundAgyTimer();
+    if (id !== undefined) {
+      return sendJsonRpc({ jsonrpc: '2.0', id, result: {} });
+    }
+    return;
+  }
+
+  if (method === 'exit') {
+    shutdownServer(0);
+    return;
   }
 
   if (id !== undefined) {
@@ -771,3 +823,9 @@ process.stdin.on('data', (chunk) => {
     }
   }
 });
+
+// 宿主断开管道或发送终止信号（插件关闭/退出）时立即停止后台轮询并干净退出
+process.stdin.on('end', () => shutdownServer(0));
+process.stdin.on('close', () => shutdownServer(0));
+process.on('SIGTERM', () => shutdownServer(0));
+process.on('SIGINT', () => shutdownServer(0));

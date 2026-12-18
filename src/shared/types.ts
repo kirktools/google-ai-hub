@@ -112,6 +112,10 @@ export interface SyncProgressState {
   updatedAt?: number | null;
   lastSyncedAt: number | null;
   lastCooldownUntil: number | null;
+  /** 后台自动同步连续失败次数（用于断网/异常时的指数退避，成功或恢复在线后清零） */
+  autoSyncConsecutiveFailures?: number;
+  /** 后台自动同步下次允许尝试的时间戳（毫秒），未到期前跳过定时轮询 */
+  autoSyncNextRetryAt?: number | null;
   lastError?: string;
 }
 

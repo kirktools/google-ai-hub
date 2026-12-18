@@ -609,4 +609,58 @@ describe('background 同步标签页被动上报隔离与死锁自愈', () => {
     }, 10_000);
     assert.equal(extractedAntigravityCount, 0);
   });
+
+  it('断网时定时自动同步跳过创建标签页并记录指数退避，成功同步后清空退避状态', async () => {
+    const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: false },
+    });
+
+    try {
+      const beforeTs = Date.now();
+      harness.triggerAlarm('google_ai_hub_auto_sync');
+
+      await waitUntil(async () => {
+        const s = await loadState();
+        return (s.syncProgress.autoSyncConsecutiveFailures ?? 0) === 1;
+      });
+
+      const afterOffline = await loadState();
+      assert.equal(harness.getCreatedTabIds().length, 0);
+      assert.equal(afterOffline.syncProgress.running, false);
+      assert.equal(afterOffline.syncProgress.autoSyncConsecutiveFailures, 1);
+      assert.ok(
+        typeof afterOffline.syncProgress.autoSyncNextRetryAt === 'number' &&
+          afterOffline.syncProgress.autoSyncNextRetryAt >= beforeTs + 60 * 60_000 - 1000
+      );
+
+      // 仍在退避期内，即使恢复在线，定时闹钟也不应立即创建标签页发起请求
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { onLine: true },
+      });
+      harness.triggerAlarm('google_ai_hub_auto_sync');
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(harness.getCreatedTabIds().length, 0);
+
+      // 用户手动同步成功后，退避计数与下次重试时间应立即清空
+      const manualRes = await harness.sendMessage({ type: 'SYNC_SINGLE', benefitId: 'gemini' });
+      assert.equal(manualRes?.ok, true);
+      await waitUntil(async () => {
+        const s = await loadState();
+        return !s.syncProgress.running && s.syncProgress.lastSyncedAt !== null;
+      });
+
+      const afterRecovery = await loadState();
+      assert.equal(afterRecovery.syncProgress.autoSyncConsecutiveFailures, 0);
+      assert.equal(afterRecovery.syncProgress.autoSyncNextRetryAt, null);
+    } finally {
+      if (prevDescriptor) {
+        Object.defineProperty(globalThis, 'navigator', prevDescriptor);
+      } else {
+        delete (globalThis as Record<string, unknown>).navigator;
+      }
+    }
+  });
 });

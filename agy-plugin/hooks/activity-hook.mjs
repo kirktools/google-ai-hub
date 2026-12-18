@@ -102,6 +102,9 @@ function triggerDetachedSyncIfDue() {
 
   const cached = readCachedAgyUsage();
   const now = Date.now();
+  if (cached?.nextRetryAt && now < cached.nextRetryAt) {
+    return;
+  }
   if (cached?.lastAttemptAt && now - cached.lastAttemptAt < HOOK_COOLDOWN_MS) {
     return;
   }
