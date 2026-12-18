@@ -11,6 +11,30 @@ export const SINGLE_TAB_TIMEOUT_MS = 16_000;
 /** 距重置日 <= 5 天时触发月度防浪费提醒 */
 export const WASTE_ALERT_DAYS_THRESHOLD = 5;
 
+/** 判断当前运行环境是否明确处于离线状态（无 navigator 时默认视为在线以免误拦截） */
+export function isNavigatorOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+/**
+ * 计算指数退避等待时长（毫秒）：
+ * - consecutiveFailures <= 0 返回 0；
+ * - 第 1 次失败返回 baseMs，后续每次翻倍（baseMs * 2^(n-1)），上限为 maxMs。
+ */
+export function computeExponentialBackoffMs(
+  consecutiveFailures: number,
+  baseMs: number,
+  maxMs: number
+): number {
+  if (!Number.isFinite(consecutiveFailures) || consecutiveFailures <= 0) {
+    return 0;
+  }
+  const safeBase = Math.max(0, baseMs);
+  const safeMax = Math.max(safeBase, maxMs);
+  const exponent = Math.min(Math.floor(consecutiveFailures) - 1, 16);
+  return Math.min(safeBase * 2 ** exponent, safeMax);
+}
+
 /** 获取对应平台的直达 URL（直接使用 Chrome 当前默认登录的 Google 账号） */
 export function buildAccountUrl(benefitId: BenefitId): string {
   return BENEFIT_CATALOG[benefitId].baseUrl;

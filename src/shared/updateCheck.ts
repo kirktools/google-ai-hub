@@ -1,4 +1,5 @@
 import type { Locale } from './i18n';
+import { computeExponentialBackoffMs, isNavigatorOffline } from './utils';
 
 const VERSIONS_MANIFEST_URL =
   'https://kirktools.github.io/google-ai-hub/versions.json';
@@ -24,6 +25,7 @@ export function buildAiUpdatePrompt(
 
 const UPDATE_CACHE_KEY = 'google_ai_hub_update_check_v1';
 const UPDATE_CHECK_TTL_MS = 12 * 60 * 60 * 1000; // 12 小时缓存，避免频繁请求
+const UPDATE_FAILURE_BACKOFF_BASE_MS = 5 * 60 * 1000; // 失败/断网时首次退避 5 分钟，指数递增至 12 小时
 
 interface VersionComponentEntry {
   version?: string;
@@ -40,12 +42,14 @@ interface VersionsManifest {
 }
 
 interface StoredUpdateCache {
-  latestVersion: string;
-  releaseUrl: string;
-  downloadUrl: string;
+  latestVersion?: string;
+  releaseUrl?: string;
+  downloadUrl?: string;
   sha256?: string;
-  checkedAt: number;
+  checkedAt?: number;
   dismissedVersion?: string;
+  consecutiveFailures?: number;
+  nextRetryAt?: number;
 }
 
 export interface UpdateCheckResult {
@@ -106,8 +110,12 @@ async function readCache(): Promise<StoredUpdateCache | null> {
   try {
     const res = await chrome.storage.local.get(UPDATE_CACHE_KEY);
     const raw = res[UPDATE_CACHE_KEY] as StoredUpdateCache | undefined;
-    if (raw && typeof raw.latestVersion === 'string' && typeof raw.checkedAt === 'number') {
-      return raw;
+    if (raw && typeof raw === 'object') {
+      const hasVersion = typeof raw.latestVersion === 'string' && typeof raw.checkedAt === 'number';
+      const hasBackoff = typeof raw.nextRetryAt === 'number' && Number.isFinite(raw.nextRetryAt);
+      if (hasVersion || hasBackoff) {
+        return raw;
+      }
     }
   } catch {
     // 忽略读取异常
@@ -131,7 +139,10 @@ function isSafeChromeDownloadUrl(url?: string): url is string {
   );
 }
 
-function toResult(cache: StoredUpdateCache): UpdateCheckResult {
+function toResult(cache: StoredUpdateCache): UpdateCheckResult | null {
+  if (!cache.latestVersion || typeof cache.checkedAt !== 'number') {
+    return null;
+  }
   const currentVersion = normalizeVersion(getCurrentExtensionVersion());
   const latestVersion = normalizeVersion(cache.latestVersion);
   const hasUpdate = compareVersions(latestVersion, currentVersion) > 0;
@@ -149,10 +160,24 @@ function toResult(cache: StoredUpdateCache): UpdateCheckResult {
   };
 }
 
+async function recordFailureBackoff(cached: StoredUpdateCache | null): Promise<void> {
+  const consecutiveFailures = Math.min(16, (cached?.consecutiveFailures ?? 0) + 1);
+  const backoffMs = computeExponentialBackoffMs(
+    consecutiveFailures,
+    UPDATE_FAILURE_BACKOFF_BASE_MS,
+    UPDATE_CHECK_TTL_MS
+  );
+  await writeCache({
+    ...(cached ?? {}),
+    consecutiveFailures,
+    nextRetryAt: Date.now() + backoffMs,
+  });
+}
+
 async function fetchFromVersionsManifest(
   signal: AbortSignal,
   force: boolean
-): Promise<Omit<StoredUpdateCache, 'checkedAt' | 'dismissedVersion'> | null> {
+): Promise<Pick<StoredUpdateCache, 'latestVersion' | 'releaseUrl' | 'downloadUrl' | 'sha256'> | null> {
   const url = force
     ? `${VERSIONS_MANIFEST_URL}?t=${Date.now()}`
     : VERSIONS_MANIFEST_URL;
@@ -180,7 +205,7 @@ async function fetchFromVersionsManifest(
 
 async function fetchFromGithubReleasesFallback(
   signal: AbortSignal
-): Promise<Omit<StoredUpdateCache, 'checkedAt' | 'dismissedVersion'> | null> {
+): Promise<Pick<StoredUpdateCache, 'latestVersion' | 'releaseUrl' | 'downloadUrl' | 'sha256'> | null> {
   const resp = await fetch(RELEASES_API_URL, {
     headers: { Accept: 'application/vnd.github+json' },
     signal,
@@ -217,15 +242,30 @@ async function fetchFromGithubReleasesFallback(
 /**
  * 检查 Chrome 扩展最新版本：
  * 1. 优先读取分端版本清单 versions.json 中的 chrome 字段；
- * 2. 若清单暂不可达，回退读取 GitHub Releases latest（严格校验 vX.Y.Z 与固定文件名 google-ai-hub-chrome.zip）。
+ * 2. 若清单暂不可达，回退读取 GitHub Releases latest（严格校验 vX.Y.Z 与固定文件名 google-ai-hub-chrome.zip）；
+ * 3. 断网或请求失败时自动指数退避（5 分钟起，最高 12 小时），避免反复发起无效请求。
  */
 export async function checkForUpdate(force = false): Promise<UpdateCheckResult | null> {
   if (isChromeWebStoreBuild()) {
     return null;
   }
   const cached = await readCache();
-  if (!force && cached && Date.now() - cached.checkedAt < UPDATE_CHECK_TTL_MS) {
-    return toResult(cached);
+  const now = Date.now();
+  if (!force) {
+    if (
+      cached?.latestVersion &&
+      typeof cached.checkedAt === 'number' &&
+      now - cached.checkedAt < UPDATE_CHECK_TTL_MS
+    ) {
+      return toResult(cached);
+    }
+    if (cached?.nextRetryAt && now < cached.nextRetryAt) {
+      return toResult(cached);
+    }
+    if (isNavigatorOffline()) {
+      await recordFailureBackoff(cached);
+      return cached ? toResult(cached) : null;
+    }
   }
 
   const controller = new AbortController();
@@ -235,12 +275,13 @@ export async function checkForUpdate(force = false): Promise<UpdateCheckResult |
     let fetched = await fetchFromVersionsManifest(controller.signal, force).catch(
       () => null
     );
-    if (!fetched) {
+    if (!fetched && !isNavigatorOffline() && !controller.signal.aborted) {
       fetched = await fetchFromGithubReleasesFallback(controller.signal);
     }
 
     if (!fetched) {
       if (force) throw new Error('UPDATE_SOURCE_UNAVAILABLE');
+      await recordFailureBackoff(cached);
       return cached ? toResult(cached) : null;
     }
 
@@ -248,11 +289,14 @@ export async function checkForUpdate(force = false): Promise<UpdateCheckResult |
       ...fetched,
       checkedAt: Date.now(),
       dismissedVersion: force ? undefined : cached?.dismissedVersion,
+      consecutiveFailures: 0,
+      nextRetryAt: undefined,
     };
 
     await writeCache(nextCache);
     return toResult(nextCache);
   } catch (err) {
+    await recordFailureBackoff(cached);
     if (force) throw err;
     return cached ? toResult(cached) : null;
   } finally {
@@ -262,7 +306,7 @@ export async function checkForUpdate(force = false): Promise<UpdateCheckResult |
 
 export async function dismissUpdateNotice(version: string): Promise<void> {
   const cached = await readCache();
-  if (!cached) return;
+  if (!cached || !cached.latestVersion) return;
   await writeCache({
     ...cached,
     dismissedVersion: normalizeVersion(version),

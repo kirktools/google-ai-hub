@@ -19,6 +19,8 @@ struct AgyUsageCacheRecord: Codable {
     let fetchedAt: Double?
     let lastAttemptAt: Double?
     let lastErrorCode: String?
+    let consecutiveFailures: Int?
+    let nextRetryAt: Double?
     let platform: SnapshotPlatform?
 }
 
@@ -49,8 +51,17 @@ enum AgyLocalService {
     static let defaultRefreshMinutes = 30
     static let manualCooldownSec: TimeInterval = 30
     static let activityTTLSec: TimeInterval = 10 * 60
+    static let failureBackoffBaseSec: TimeInterval = 5 * 60
+    static let failureBackoffMaxSec: TimeInterval = 4 * 60 * 60
     private static let lockTTLSec: TimeInterval = 45
     private static let execTimeoutSec: TimeInterval = 30
+
+    static func computeFailureBackoffMs(consecutiveFailures: Int) -> Double {
+        guard consecutiveFailures > 0 else { return 0 }
+        let exponent = min(consecutiveFailures - 1, 16)
+        let delaySec = min(failureBackoffBaseSec * pow(2.0, Double(exponent)), failureBackoffMaxSec)
+        return delaySec * 1000.0
+    }
 
     static func usageFileURL(in dir: URL) -> URL {
         dir.appendingPathComponent("agy-usage.json", isDirectory: false)
@@ -197,6 +208,18 @@ enum AgyLocalService {
         unlink(path)
     }
 
+    static func computeFailureBackoffMs(
+        consecutiveFailures: Int,
+        baseMs: Double,
+        maxMs: Double = failureBackoffMaxSec * 1000.0
+    ) -> Double {
+        guard consecutiveFailures > 0 else { return 0 }
+        let safeBase = max(0.0, baseMs)
+        let safeMax = max(safeBase, maxMs)
+        let exponent = min(consecutiveFailures - 1, 16)
+        return min(safeBase * pow(2.0, Double(exponent)), safeMax)
+    }
+
     static func syncUsage(in dir: URL, reason: AgySyncReason, force: Bool = false) -> AgySyncOutcome {
         let config = readConfig(in: dir)
         if !config.preferLocalAgyCli && reason != .manual {
@@ -208,6 +231,21 @@ enum AgyLocalService {
         let cooldownMs = (reason == .timer
             ? Double(config.refreshIntervalMinutes) * 60.0
             : manualCooldownSec) * 1000.0
+
+        if !force, let nextRetryAt = cached?.nextRetryAt, nowMs < nextRetryAt {
+            return AgySyncOutcome(ok: true, skipped: true, code: "backoff")
+        }
+
+        if !force, reason == .timer, let failures = cached?.consecutiveFailures, failures > 0, let lastAttempt = cached?.lastAttemptAt {
+            let timerBackoffMs = computeFailureBackoffMs(
+                consecutiveFailures: failures,
+                baseMs: cooldownMs * 2.0,
+                maxMs: failureBackoffMaxSec * 1000.0
+            )
+            if nowMs < (lastAttempt + timerBackoffMs) {
+                return AgySyncOutcome(ok: true, skipped: true, code: "backoff")
+            }
+        }
 
         if !force, let lastAttempt = cached?.lastAttemptAt, (nowMs - lastAttempt) < cooldownMs {
             return AgySyncOutcome(ok: true, skipped: true, code: "cooldown")
@@ -297,12 +335,17 @@ enum AgyLocalService {
     private static func recordFailure(code: String, in dir: URL) {
         let nowMs = Date().timeIntervalSince1970 * 1000.0
         let existing = readCachedUsage(in: dir)
+        let prevFailures = max(0, existing?.consecutiveFailures ?? 0)
+        let nextFailures = min(16, prevFailures + 1)
+        let nextRetryAt = nowMs + computeFailureBackoffMs(consecutiveFailures: nextFailures)
         let next = AgyUsageCacheRecord(
             schemaVersion: 1,
             source: "agy_cli",
             fetchedAt: existing?.fetchedAt,
             lastAttemptAt: nowMs,
             lastErrorCode: code,
+            consecutiveFailures: nextFailures,
+            nextRetryAt: nextRetryAt,
             platform: existing?.platform
         )
         atomicWriteJSON(next, to: usageFileURL(in: dir), dir: dir)
@@ -469,6 +512,8 @@ enum AgyLocalService {
             fetchedAt: fetchedAtMs,
             lastAttemptAt: fetchedAtMs,
             lastErrorCode: nil,
+            consecutiveFailures: 0,
+            nextRetryAt: nil,
             platform: platform
         )
     }

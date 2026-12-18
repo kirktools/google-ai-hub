@@ -153,6 +153,8 @@ export function createInitialState(): HubStorageState {
       updatedAt: null,
       lastSyncedAt: null,
       lastCooldownUntil: null,
+      autoSyncConsecutiveFailures: 0,
+      autoSyncNextRetryAt: null,
     },
     desktopBridge: {
       publisherId: generatePublisherId(),
@@ -253,6 +255,18 @@ export function normalizeState(raw: unknown): HubStorageState {
     updatedAt:
       typeof rawSync?.updatedAt === 'number' && Number.isFinite(rawSync.updatedAt)
         ? rawSync.updatedAt
+        : null,
+    autoSyncConsecutiveFailures:
+      typeof rawSync?.autoSyncConsecutiveFailures === 'number' &&
+      Number.isFinite(rawSync.autoSyncConsecutiveFailures) &&
+      rawSync.autoSyncConsecutiveFailures > 0
+        ? Math.floor(rawSync.autoSyncConsecutiveFailures)
+        : 0,
+    autoSyncNextRetryAt:
+      typeof rawSync?.autoSyncNextRetryAt === 'number' &&
+      Number.isFinite(rawSync.autoSyncNextRetryAt) &&
+      rawSync.autoSyncNextRetryAt > 0
+        ? rawSync.autoSyncNextRetryAt
         : null,
   };
 

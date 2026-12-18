@@ -37,6 +37,8 @@ interface MockChromeHarness {
       handler?: (message: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>;
     }
   ) => void;
+  setNavigationOverride: (fn: ((url: string) => { url: string; status?: string }) | null) => void;
+  getNavigatedUrls: () => string[];
   getCreatedTabIds: () => number[];
   getRemovedTabIds: () => number[];
 }
@@ -52,6 +54,8 @@ function createMockChromeHarness(): MockChromeHarness {
   let existingTabs: Array<{ id: number; url: string }> = [];
   let createdTabIds: number[] = [];
   let removedTabIds: number[] = [];
+  let navigatedUrls: string[] = [];
+  let navigationOverride: ((url: string) => { url: string; status?: string }) | null = null;
   let extractHook:
     | ((tabId: number, benefitId: SyncableBenefitId) => Promise<ParsedSiteResult>)
     | null = null;
@@ -92,18 +96,25 @@ function createMockChromeHarness(): MockChromeHarness {
         return existingTabs.map((t) => ({ ...t, status: 'complete' }));
       },
       async create({ url }: { url: string }) {
+        navigatedUrls.push(url);
+        const resolved = navigationOverride ? navigationOverride(url) : { url, status: 'complete' };
         const id = ++nextTabId;
-        const tab = { id, url, status: 'complete' };
+        const tab = { id, url: resolved.url, status: resolved.status ?? 'complete' };
         tabsById.set(id, tab);
         createdTabIds.push(id);
         return { ...tab };
       },
       async update(tabId: number, { url }: { url?: string }) {
+        if (url) navigatedUrls.push(url);
         const current = tabsById.get(tabId) ?? { id: tabId, url: url ?? '', status: 'complete' };
-        const updated = { ...current, url: url ?? current.url, status: 'complete' };
+        const nextUrl = url ?? current.url;
+        const resolved = url && navigationOverride ? navigationOverride(url) : { url: nextUrl, status: 'complete' };
+        const updated = { ...current, url: resolved.url, status: resolved.status ?? 'complete' };
         tabsById.set(tabId, updated);
-        for (const fn of tabUpdatedListeners) {
-          fn(tabId, { status: 'complete' });
+        if (updated.status === 'complete') {
+          for (const fn of tabUpdatedListeners) {
+            fn(tabId, { status: 'complete' });
+          }
         }
         return { ...updated };
       },
@@ -175,6 +186,8 @@ function createMockChromeHarness(): MockChromeHarness {
       existingTabs = [];
       createdTabIds = [];
       removedTabIds = [];
+      navigatedUrls = [];
+      navigationOverride = null;
       extractHook = null;
       nativePermitted = false;
       nativeHostHandler = null;
@@ -211,6 +224,10 @@ function createMockChromeHarness(): MockChromeHarness {
       nativePermitted = permitted;
       nativeHostHandler = handler ?? null;
     },
+    setNavigationOverride(fn) {
+      navigationOverride = fn;
+    },
+    getNavigatedUrls: () => [...navigatedUrls],
     getCreatedTabIds: () => [...createdTabIds],
     getRemovedTabIds: () => [...removedTabIds],
   };
@@ -608,5 +625,172 @@ describe('background 同步标签页被动上报隔离与死锁自愈', () => {
       return !s.syncProgress.running && (s.syncProgress.lastSyncedAt ?? 0) > prevAllSyncedAt;
     }, 10_000);
     assert.equal(extractedAntigravityCount, 0);
+  });
+
+  it('断网时定时自动同步跳过创建标签页并记录指数退避，成功同步后清空退避状态', async () => {
+    const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: false },
+    });
+
+    try {
+      const beforeTs = Date.now();
+      harness.triggerAlarm('google_ai_hub_auto_sync');
+
+      await waitUntil(async () => {
+        const s = await loadState();
+        return (s.syncProgress.autoSyncConsecutiveFailures ?? 0) === 1;
+      });
+
+      const afterOffline = await loadState();
+      assert.equal(harness.getCreatedTabIds().length, 0);
+      assert.equal(afterOffline.syncProgress.running, false);
+      assert.equal(afterOffline.syncProgress.autoSyncConsecutiveFailures, 1);
+      assert.ok(
+        typeof afterOffline.syncProgress.autoSyncNextRetryAt === 'number' &&
+          afterOffline.syncProgress.autoSyncNextRetryAt >= beforeTs + 2 * 60 * 60_000 - 1000
+      );
+
+      // 仍在退避期内，即使恢复在线，定时闹钟也不应立即创建标签页发起请求
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { onLine: true },
+      });
+      harness.triggerAlarm('google_ai_hub_auto_sync');
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(harness.getCreatedTabIds().length, 0);
+
+      // 用户手动同步成功后，退避计数与下次重试时间应立即清空
+      const manualRes = await harness.sendMessage({ type: 'SYNC_SINGLE', benefitId: 'gemini' });
+      assert.equal(manualRes?.ok, true);
+      await waitUntil(async () => {
+        const s = await loadState();
+        return !s.syncProgress.running && s.syncProgress.lastSyncedAt !== null;
+      });
+
+      const afterRecovery = await loadState();
+      assert.equal(afterRecovery.syncProgress.autoSyncConsecutiveFailures, 0);
+      assert.equal(afterRecovery.syncProgress.autoSyncNextRetryAt, null);
+    } finally {
+      if (prevDescriptor) {
+        Object.defineProperty(globalThis, 'navigator', prevDescriptor);
+      } else {
+        delete (globalThis as Record<string, unknown>).navigator;
+      }
+    }
+  });
+
+  it('在线但代理/梯子不可达（落到 chrome-error://）时，打开首站即熔断剩余站点并进入指数退避', async () => {
+    const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: true },
+    });
+    harness.setNavigationOverride(() => ({
+      url: 'chrome-error://chromewebdata/',
+      status: 'complete',
+    }));
+
+    try {
+      const beforeTs = Date.now();
+      harness.triggerAlarm('google_ai_hub_auto_sync');
+
+      await waitUntil(async () => {
+        const s = await loadState();
+        return !s.syncProgress.running && (s.syncProgress.autoSyncConsecutiveFailures ?? 0) === 1;
+      });
+
+      // 首站遇到 chrome-error:// 立即熔断，不再继续打开其余 6 个 Google 页面
+      assert.equal(harness.getNavigatedUrls().length, 1);
+      assert.equal(harness.getCreatedTabIds().length, 1);
+      assert.equal(harness.getRemovedTabIds().length, 1);
+
+      const afterFail = await loadState();
+      assert.equal(afterFail.syncProgress.autoSyncConsecutiveFailures, 1);
+      assert.ok(
+        typeof afterFail.syncProgress.autoSyncNextRetryAt === 'number' &&
+          afterFail.syncProgress.autoSyncNextRetryAt >= beforeTs + 2 * 60 * 60_000 - 1000
+      );
+      assert.ok(afterFail.syncProgress.lastError);
+
+      // 退避期内弹窗触发的 automatic SYNC_ALL 也应被拦截，不新开标签页
+      const autoRes = await harness.sendMessage({ type: 'SYNC_ALL', automatic: true });
+      assert.equal(autoRes?.ok, false);
+      assert.equal(harness.getNavigatedUrls().length, 1);
+    } finally {
+      if (prevDescriptor) {
+        Object.defineProperty(globalThis, 'navigator', prevDescriptor);
+      } else {
+        delete (globalThis as Record<string, unknown>).navigator;
+      }
+    }
+  });
+
+  it('连续 2 个站点均无响应（如代理静默丢包）时熔断剩余站点并进入退避，而非打满全部 7 站', async () => {
+    harness.setExtractHook(async (_tabId, benefitId) => ({
+      benefitId,
+      status: 'fallback',
+      metrics: {},
+      debugInfo: { host: 'one.google.com', reason: 'content_script_unresponsive' },
+      message: '未能从后台标签页读取到内容',
+    }));
+
+    harness.triggerAlarm('google_ai_hub_auto_sync');
+
+    await waitUntil(async () => {
+      const s = await loadState();
+      return !s.syncProgress.running && (s.syncProgress.autoSyncConsecutiveFailures ?? 0) === 1;
+    }, 8_000);
+
+    // 仅尝试前 2 个站点即触发熔断，不会继续打开后 5 个站点
+    assert.equal(harness.getNavigatedUrls().length, 2);
+    assert.equal(harness.getRemovedTabIds().length, 1);
+  });
+
+  it('多数站点为 unauthenticated 且仅 1 站偶发 unresponsive 时，不误判全量网络失败或触发退避', async () => {
+    harness.setExtractHook(async (_tabId, benefitId) => {
+      if (benefitId === 'gemini') {
+        return {
+          benefitId,
+          status: 'fallback',
+          metrics: {},
+          debugInfo: { host: 'gemini.google.com', reason: 'content_script_unresponsive' },
+          message: '未能从后台标签页读取到内容',
+        };
+      }
+      return {
+        benefitId,
+        status: 'unauthenticated',
+        metrics: {},
+        message: '请先在 Chrome 登录 Google 账号',
+      };
+    });
+
+    harness.triggerAlarm('google_ai_hub_auto_sync');
+
+    await waitUntil(async () => {
+      const s = await loadState();
+      return !s.syncProgress.running && s.syncProgress.lastSyncedAt !== null;
+    }, 10_000);
+
+    const state = await loadState();
+    assert.equal(state.syncProgress.autoSyncConsecutiveFailures, 0);
+    assert.equal(state.syncProgress.autoSyncNextRetryAt, null);
+    assert.equal(state.syncProgress.lastError, undefined);
+  });
+
+  it('收到 RESET_AUTO_SYNC_BACKOFF 消息后清空自动同步退避状态', async () => {
+    const state = createInitialState();
+    state.syncProgress.autoSyncConsecutiveFailures = 3;
+    state.syncProgress.autoSyncNextRetryAt = Date.now() + 4 * 60 * 60_000;
+    await saveState(state);
+
+    const res = await harness.sendMessage({ type: 'RESET_AUTO_SYNC_BACKOFF' });
+    assert.equal(res?.ok, true);
+
+    const updated = await loadState();
+    assert.equal(updated.syncProgress.autoSyncConsecutiveFailures, 0);
+    assert.equal(updated.syncProgress.autoSyncNextRetryAt, null);
   });
 });

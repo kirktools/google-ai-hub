@@ -217,7 +217,20 @@ final class SnapshotStore: ObservableObject {
         guard config.preferLocalAgyCli else { return }
         let cached = AgyLocalService.readCachedUsage(in: snapshotDirURL)
         let nowMs = Date().timeIntervalSince1970 * 1000.0
+        if let nextRetryAt = cached?.nextRetryAt, nowMs < nextRetryAt {
+            return
+        }
         let intervalMs = Double(config.refreshIntervalMinutes) * 60.0 * 1000.0
+        if let failures = cached?.consecutiveFailures, failures > 0, let lastAttempt = cached?.lastAttemptAt {
+            let timerBackoffMs = AgyLocalService.computeFailureBackoffMs(
+                consecutiveFailures: failures,
+                baseMs: intervalMs * 2.0,
+                maxMs: AgyLocalService.failureBackoffMaxSec * 1000.0
+            )
+            if nowMs < (lastAttempt + timerBackoffMs) {
+                return
+            }
+        }
         if let lastAttempt = cached?.lastAttemptAt, (nowMs - lastAttempt) < intervalMs {
             return
         }

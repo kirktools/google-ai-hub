@@ -45,16 +45,82 @@ function readPluginVersion() {
 }
 const checkPluginUpdate = createUpdateChecker(readPluginVersion);
 
+let backgroundInitTimer = null;
+let backgroundPollInterval = null;
+let isShuttingDown = false;
+let isExitScheduled = false;
+const inFlightRequests = new Set();
+
+function trackInFlight(promise) {
+  inFlightRequests.add(promise);
+  void promise.finally(() => {
+    inFlightRequests.delete(promise);
+  });
+  return promise;
+}
+
+function stopBackgroundAgyTimer() {
+  if (backgroundInitTimer) {
+    clearTimeout(backgroundInitTimer);
+    backgroundInitTimer = null;
+  }
+  if (backgroundPollInterval) {
+    clearInterval(backgroundPollInterval);
+    backgroundPollInterval = null;
+  }
+}
+
 function startBackgroundAgyTimer() {
-  if (DEFAULT_MOCK) return;
+  if (DEFAULT_MOCK || isShuttingDown) return;
+  stopBackgroundAgyTimer();
+  const config = readLocalAgyConfig();
+  if (!config.preferLocalAgyCli) return;
   const tick = () => {
-    const config = readLocalAgyConfig();
-    if (!config.preferLocalAgyCli) return;
-    void syncAgyUsage({ reason: 'timer', force: false }).catch(() => {});
+    if (isShuttingDown) {
+      stopBackgroundAgyTimer();
+      return;
+    }
+    const latest = readLocalAgyConfig();
+    if (!latest.preferLocalAgyCli) {
+      stopBackgroundAgyTimer();
+      return;
+    }
+    void trackInFlight(syncAgyUsage({ reason: 'timer', force: false }).catch(() => {}));
   };
   // 启动后延迟 2 秒异步检查一次，不阻塞 MCP 握手
-  setTimeout(tick, 2000).unref();
-  setInterval(tick, 60 * 1000).unref();
+  backgroundInitTimer = setTimeout(() => {
+    backgroundInitTimer = null;
+    tick();
+  }, 2000);
+  backgroundInitTimer.unref();
+  backgroundPollInterval = setInterval(tick, 60 * 1000);
+  backgroundPollInterval.unref();
+}
+
+function shutdownServer(exitCode = 0) {
+  isShuttingDown = true;
+  isExitScheduled = true;
+  stopBackgroundAgyTimer();
+  process.exit(exitCode);
+}
+
+function gracefulShutdown(exitCode = 0) {
+  isShuttingDown = true;
+  stopBackgroundAgyTimer();
+  if (isExitScheduled) return;
+  isExitScheduled = true;
+  if (inFlightRequests.size === 0) {
+    process.exit(exitCode);
+    return;
+  }
+  const fallbackTimer = setTimeout(() => {
+    process.exit(exitCode);
+  }, 3000);
+  fallbackTimer.unref();
+  void Promise.allSettled([...inFlightRequests]).finally(() => {
+    clearTimeout(fallbackTimer);
+    process.exit(exitCode);
+  });
 }
 
 function getInstalledBridgeHostPath() {
@@ -723,7 +789,9 @@ async function handleRequest(req) {
           typeof args.refreshIntervalMinutes === 'number' ? args.refreshIntervalMinutes : undefined,
       });
       if (next.preferLocalAgyCli && !DEFAULT_MOCK) {
-        void syncAgyUsage({ reason: 'timer', force: false }).catch(() => {});
+        startBackgroundAgyTimer();
+      } else {
+        stopBackgroundAgyTimer();
       }
       return sendJsonRpc({
         jsonrpc: '2.0',
@@ -739,6 +807,20 @@ async function handleRequest(req) {
       id,
       error: { code: -32601, message: `Unknown tool: ${toolName}` },
     });
+  }
+
+  if (method === 'shutdown') {
+    isShuttingDown = true;
+    stopBackgroundAgyTimer();
+    if (id !== undefined) {
+      return sendJsonRpc({ jsonrpc: '2.0', id, result: {} });
+    }
+    return;
+  }
+
+  if (method === 'exit') {
+    shutdownServer(0);
+    return;
   }
 
   if (id !== undefined) {
@@ -761,13 +843,21 @@ process.stdin.on('data', (chunk) => {
     if (!trimmed) continue;
     try {
       const request = JSON.parse(trimmed);
-      void handleRequest(request).catch(() => {
-        if (request?.id !== undefined) {
-          sendJsonRpc({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: 'Internal error' } });
-        }
-      });
+      void trackInFlight(
+        handleRequest(request).catch(() => {
+          if (request?.id !== undefined) {
+            sendJsonRpc({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: 'Internal error' } });
+          }
+        })
+      );
     } catch {
       // 忽略畸形行
     }
   }
 });
+
+// 宿主断开管道时停止后台轮询并等待在途请求完成后干净退出；终止信号立即退出
+process.stdin.on('end', () => gracefulShutdown(0));
+process.stdin.on('close', () => gracefulShutdown(0));
+process.on('SIGTERM', () => shutdownServer(0));
+process.on('SIGINT', () => shutdownServer(0));
