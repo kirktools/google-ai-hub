@@ -230,8 +230,7 @@ function isNetworkErrorTabUrl(url?: string): boolean {
 /** 是否为明确的网络/代理不可达错误（单次出现即可熔断本轮剩余站点） */
 function isDefiniteNetworkErrorResult(result: ParsedSiteResult): boolean {
   if (result.status !== 'fallback') return false;
-  const reason = result.debugInfo?.reason;
-  return reason === 'network_unreachable' || reason === 'network_timeout';
+  return result.debugInfo?.reason === 'network_unreachable';
 }
 
 /** 是否属于可能由断网/代理异常导致的失败结果 */
@@ -244,6 +243,26 @@ function isNetworkFailureResult(result: ParsedSiteResult): boolean {
     reason === 'content_script_unresponsive' ||
     reason === 'fallback_tab_sync_interrupted'
   );
+}
+
+function buildNetworkErrorResult(
+  benefitId: SyncableBenefitId,
+  targetUrl: string,
+  reason: 'network_unreachable' | 'network_timeout'
+): ParsedSiteResult {
+  let host = 'unknown';
+  try {
+    host = new URL(targetUrl).hostname;
+  } catch {
+    // ignore
+  }
+  return {
+    benefitId,
+    status: 'fallback',
+    metrics: {},
+    debugInfo: { host, reason },
+    message: '无法连接 Google 服务，请检查网络或代理连接',
+  };
 }
 
 /** 等待指定 tab 加载完成或超时，返回是否在超时前加载完成 */
@@ -453,19 +472,10 @@ async function syncSiteInReusableTab(
     const tabCompleted = await waitForTabComplete(tabId, Math.floor(SINGLE_TAB_TIMEOUT_MS * 0.65));
 
     const currentTab = await chrome.tabs.get(tabId);
-    if (isNetworkErrorTabUrl(currentTab.url) || !tabCompleted) {
+    if (isNetworkErrorTabUrl(currentTab.url) || isNavigatorOffline()) {
       return {
         tabId,
-        result: {
-          benefitId,
-          status: 'fallback',
-          metrics: {},
-          debugInfo: {
-            host: new URL(url).hostname,
-            reason: isNetworkErrorTabUrl(currentTab.url) ? 'network_unreachable' : 'network_timeout',
-          },
-          message: '无法连接 Google 服务，请检查网络或代理连接',
-        },
+        result: buildNetworkErrorResult(benefitId, url, 'network_unreachable'),
       };
     }
 
@@ -483,6 +493,13 @@ async function syncSiteInReusableTab(
 
     await sleep(800);
     let result = await requestExtractionFromTab(tabId, benefitId);
+    if (
+      !tabCompleted &&
+      result.status === 'fallback' &&
+      result.debugInfo?.reason === 'content_script_unresponsive'
+    ) {
+      result = buildNetworkErrorResult(benefitId, url, 'network_timeout');
+    }
 
     // 临时后台页偶尔会停在空面板，重新加载同一标签页一次（断网或代理不可达时不重试）。
     const reason = result.debugInfo?.reason;
@@ -498,22 +515,20 @@ async function syncSiteInReusableTab(
       await chrome.tabs.reload(tabId);
       const reloadCompleted = await waitForTabComplete(tabId, Math.floor(SINGLE_TAB_TIMEOUT_MS * 0.65));
       const reloadedTab = await chrome.tabs.get(tabId);
-      if (isNetworkErrorTabUrl(reloadedTab.url) || !reloadCompleted) {
+      if (isNetworkErrorTabUrl(reloadedTab.url) || isNavigatorOffline()) {
         return {
           tabId,
-          result: {
-            benefitId,
-            status: 'fallback',
-            metrics: {},
-            debugInfo: {
-              host: new URL(url).hostname,
-              reason: isNetworkErrorTabUrl(reloadedTab.url) ? 'network_unreachable' : 'network_timeout',
-            },
-            message: '无法连接 Google 服务，请检查网络或代理连接',
-          },
+          result: buildNetworkErrorResult(benefitId, url, 'network_unreachable'),
         };
       }
       result = await requestExtractionFromTab(tabId, benefitId);
+      if (
+        !reloadCompleted &&
+        result.status === 'fallback' &&
+        result.debugInfo?.reason === 'content_script_unresponsive'
+      ) {
+        result = buildNetworkErrorResult(benefitId, url, 'network_timeout');
+      }
     }
 
     // 如果解析器返回了二级精准数据页（例如 Cloud /billing -> /billing/<ID>/credits/all），自动在同标签页跟进一次
@@ -521,23 +536,22 @@ async function syncSiteInReusableTab(
       await chrome.tabs.update(tabId, { url: result.redirectUrl, active: false });
       const redirectCompleted = await waitForTabComplete(tabId, Math.floor(SINGLE_TAB_TIMEOUT_MS * 0.75));
       const redirectedTab = await chrome.tabs.get(tabId);
-      if (isNetworkErrorTabUrl(redirectedTab.url) || !redirectCompleted) {
+      if (isNetworkErrorTabUrl(redirectedTab.url) || isNavigatorOffline()) {
         return {
           tabId,
-          result: {
-            benefitId,
-            status: 'fallback',
-            metrics: {},
-            debugInfo: {
-              host: new URL(result.redirectUrl).hostname,
-              reason: isNetworkErrorTabUrl(redirectedTab.url) ? 'network_unreachable' : 'network_timeout',
-            },
-            message: '无法连接 Google 服务，请检查网络或代理连接',
-          },
+          result: buildNetworkErrorResult(benefitId, result.redirectUrl, 'network_unreachable'),
         };
       }
       await sleep(2200);
+      const redirectTargetUrl = result.redirectUrl;
       result = await requestExtractionFromTab(tabId, benefitId);
+      if (
+        !redirectCompleted &&
+        result.status === 'fallback' &&
+        result.debugInfo?.reason === 'content_script_unresponsive'
+      ) {
+        result = buildNetworkErrorResult(benefitId, redirectTargetUrl, 'network_timeout');
+      }
     }
 
     return { tabId, result };
@@ -703,7 +717,8 @@ async function runSyncQueue(
 
     const finishedAt = Date.now();
     const allWebFailed =
-      webAttemptedCount > 0 && webSyncedCount === 0 && webNetworkFailCount > 0;
+      abortedDueToNetwork ||
+      (webAttemptedCount > 0 && webNetworkFailCount === webAttemptedCount);
     let backoffPatch: Partial<HubStorageState['syncProgress']> = {};
     if (webSyncedCount > 0) {
       backoffPatch = {
@@ -794,6 +809,16 @@ chrome.runtime.onMessage.addListener(
 
     if (message.type === 'RECONCILE_SYNC_STATE') {
       reconcileStaleSyncProgress()
+        .then(() => sendResponse({ ok: true }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
+    if (message.type === 'RESET_AUTO_SYNC_BACKOFF') {
+      updateSyncProgress({
+        autoSyncConsecutiveFailures: 0,
+        autoSyncNextRetryAt: null,
+      })
         .then(() => sendResponse({ ok: true }))
         .catch(() => sendResponse({ ok: false }));
       return true;
@@ -927,16 +952,6 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       isSyncStarting = false;
     });
 });
-
-// 网络恢复在线时立即清空自动同步退避计数，允许下次定时/手动正常同步
-if (typeof globalThis.addEventListener === 'function') {
-  globalThis.addEventListener('online', () => {
-    void updateSyncProgress({
-      autoSyncConsecutiveFailures: 0,
-      autoSyncNextRetryAt: null,
-    }).catch(() => {});
-  });
-}
 
 // 当用户在设置页修改定时同步间隔或展示偏好时，同步闹钟与桌面快照
 chrome.storage.onChanged.addListener((changes, areaName) => {

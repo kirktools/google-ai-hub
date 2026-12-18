@@ -208,6 +208,18 @@ enum AgyLocalService {
         unlink(path)
     }
 
+    static func computeFailureBackoffMs(
+        consecutiveFailures: Int,
+        baseMs: Double,
+        maxMs: Double = failureBackoffMaxSec * 1000.0
+    ) -> Double {
+        guard consecutiveFailures > 0 else { return 0 }
+        let safeBase = max(0.0, baseMs)
+        let safeMax = max(safeBase, maxMs)
+        let exponent = min(consecutiveFailures - 1, 16)
+        return min(safeBase * pow(2.0, Double(exponent)), safeMax)
+    }
+
     static func syncUsage(in dir: URL, reason: AgySyncReason, force: Bool = false) -> AgySyncOutcome {
         let config = readConfig(in: dir)
         if !config.preferLocalAgyCli && reason != .manual {
@@ -225,8 +237,11 @@ enum AgyLocalService {
         }
 
         if !force, reason == .timer, let failures = cached?.consecutiveFailures, failures > 0, let lastAttempt = cached?.lastAttemptAt {
-            let exponent = min(failures - 1, 16)
-            let timerBackoffMs = min(cooldownMs * 2.0 * pow(2.0, Double(exponent)), failureBackoffMaxSec * 1000.0)
+            let timerBackoffMs = computeFailureBackoffMs(
+                consecutiveFailures: failures,
+                baseMs: cooldownMs * 2.0,
+                maxMs: failureBackoffMaxSec * 1000.0
+            )
             if nowMs < (lastAttempt + timerBackoffMs) {
                 return AgySyncOutcome(ok: true, skipped: true, code: "backoff")
             }

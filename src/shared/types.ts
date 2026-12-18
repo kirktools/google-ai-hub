@@ -198,6 +198,7 @@ export type RuntimeMessage =
   | { type: 'SYNC_ALL'; force?: boolean; automatic?: boolean }
   | { type: 'SYNC_SINGLE'; benefitId: SyncableBenefitId }
   | { type: 'RECONCILE_SYNC_STATE' }
+  | { type: 'RESET_AUTO_SYNC_BACKOFF' }
   | { type: 'PASSIVE_PARSE_RESULT'; payload: ParsedSiteResult }
   | { type: 'EXTRACT_PAGE_DATA'; benefitId: SyncableBenefitId }
   | { type: 'DESKTOP_BRIDGE_PUSH'; forceTakeover?: boolean }

@@ -280,8 +280,8 @@ export async function checkForUpdate(force = false): Promise<UpdateCheckResult |
     }
 
     if (!fetched) {
-      await recordFailureBackoff(cached);
       if (force) throw new Error('UPDATE_SOURCE_UNAVAILABLE');
+      await recordFailureBackoff(cached);
       return cached ? toResult(cached) : null;
     }
 

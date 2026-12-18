@@ -250,4 +250,114 @@ describe('AGY 插件指数退避与关闭清理', () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('agy-plugin update-check 并发共享同一失败请求时只累加一次退避计数', async () => {
+    const origNow = Date.now;
+    let fakeNow = 1_700_000_000_000;
+    Date.now = () => fakeNow;
+
+    let fetchCalls = 0;
+    const check = createUpdateChecker('0.3.1', async () => {
+      fetchCalls += 1;
+      await new Promise((r) => setTimeout(r, 20));
+      throw new Error('offline');
+    });
+
+    try {
+      const [r1, r2, r3] = await Promise.all([check(false), check(false), check(false)]);
+      assert.equal(r1.status, 'error');
+      assert.equal(r2.status, 'error');
+      assert.equal(r3.status, 'error');
+      assert.equal(fetchCalls, 1);
+
+      // 若只累加了 1 次，退避应为 5 分钟（若累加 3 次则会变成 20 分钟）
+      fakeNow += 6 * 60 * 1000;
+      const after5m = await check(false);
+      assert.equal(after5m.status, 'error');
+      assert.equal(fetchCalls, 2);
+    } finally {
+      Date.now = origNow;
+    }
+  });
+
+  it('agy-plugin server.mjs 在 stdin 立即关闭前会等待在途 JSON-RPC 请求写出响应', async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'google-ai-hub-server-drain-'));
+    try {
+      const child = spawn(process.execPath, [join(REPO_ROOT, 'agy-plugin', 'server.mjs')], {
+        env: {
+          ...process.env,
+          GOOGLE_AI_HUB_DATA_DIR: tmpDir,
+        },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+
+      let stdout = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk;
+      });
+
+      const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
+        const timeout = setTimeout(() => {
+          child.kill('SIGKILL');
+          rejectExit(new Error('server.mjs did not exit after draining in-flight request'));
+        }, 3000);
+        child.once('exit', (code) => {
+          clearTimeout(timeout);
+          resolveExit(code);
+        });
+        child.stdin.write(
+          JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'tools/list', params: {} }) + '\n'
+        );
+        child.stdin.end();
+      });
+
+      assert.equal(exitCode, 0);
+      const line = stdout.trim().split('\n').find(Boolean);
+      assert.ok(line, 'expected JSON-RPC response before process exit');
+      const parsed = JSON.parse(line);
+      assert.equal(parsed.id, 42);
+      assert.ok(Array.isArray(parsed.result?.tools));
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Chrome 扩展强制更新检查失败仅写入一次退避存储', () => {
+  it('force === true 且远端返回 500 (!fetched) 时只写入一次 chrome.storage.local', async () => {
+    const store: Record<string, unknown> = {};
+    let setCalls = 0;
+    (globalThis as Record<string, unknown>).chrome = {
+      storage: {
+        local: {
+          async get(key: string) {
+            return { [key]: store[key] === undefined ? undefined : structuredClone(store[key]) };
+          },
+          async set(items: Record<string, unknown>) {
+            setCalls += 1;
+            for (const [k, v] of Object.entries(items)) {
+              store[k] = structuredClone(v);
+            }
+          },
+        },
+      },
+      runtime: {
+        id: 'dev-local-extension-id',
+        getManifest: () => ({ version: '1.2.1' }),
+      },
+    };
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('error', { status: 503 })) as typeof fetch;
+    const restoreOnline = setNavigatorOnline(true);
+
+    try {
+      await assert.rejects(() => checkForUpdate(true), /UPDATE_SOURCE_UNAVAILABLE/);
+      assert.equal(setCalls, 1);
+    } finally {
+      restoreOnline();
+      globalThis.fetch = origFetch;
+    }
+  });
 });

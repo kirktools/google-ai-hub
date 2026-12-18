@@ -1,3 +1,5 @@
+import { computeFailureBackoffMs } from './agy-usage.mjs';
+
 const MANIFEST_URL = 'https://kirktools.github.io/google-ai-hub/versions.json';
 const RELEASE_ROOT = 'https://github.com/kirktools/google-ai-hub/releases';
 const GITHUB_INSTALL_CMD = 'agy plugin install https://github.com/kirktools/google-ai-hub/tree/master/agy-plugin';
@@ -58,21 +60,29 @@ export function createUpdateChecker(getCurrentVersion, fetchManifest = fetch) {
     if (!force && nextRetryAt > 0 && now < nextRetryAt) {
       return cache?.result || { currentVersion, status: 'error' };
     }
-    pending ??= readManifest(force, currentVersion).then(result => {
-      consecutiveFailures = 0;
-      nextRetryAt = 0;
-      cache = { currentVersion, result, checkedAt: Date.now() };
-      return result;
-    }).finally(() => { pending = undefined; });
+    pending ??= readManifest(force, currentVersion)
+      .then((result) => {
+        consecutiveFailures = 0;
+        nextRetryAt = 0;
+        cache = { currentVersion, result, checkedAt: Date.now() };
+        return result;
+      })
+      .catch((err) => {
+        consecutiveFailures = Math.min(16, consecutiveFailures + 1);
+        const backoffMs = computeFailureBackoffMs(
+          consecutiveFailures,
+          FAILURE_BACKOFF_BASE_MS,
+          CACHE_TTL
+        );
+        nextRetryAt = Date.now() + backoffMs;
+        throw err;
+      })
+      .finally(() => {
+        pending = undefined;
+      });
     try {
       return await pending;
     } catch {
-      consecutiveFailures = Math.min(16, consecutiveFailures + 1);
-      const backoffMs = Math.min(
-        FAILURE_BACKOFF_BASE_MS * 2 ** (consecutiveFailures - 1),
-        CACHE_TTL
-      );
-      nextRetryAt = Date.now() + backoffMs;
       return (!force && cache?.result) || { currentVersion, status: 'error' };
     }
   };

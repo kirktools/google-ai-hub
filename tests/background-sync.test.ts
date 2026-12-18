@@ -747,4 +747,50 @@ describe('background 同步标签页被动上报隔离与死锁自愈', () => {
     assert.equal(harness.getNavigatedUrls().length, 2);
     assert.equal(harness.getRemovedTabIds().length, 1);
   });
+
+  it('多数站点为 unauthenticated 且仅 1 站偶发 unresponsive 时，不误判全量网络失败或触发退避', async () => {
+    harness.setExtractHook(async (_tabId, benefitId) => {
+      if (benefitId === 'gemini') {
+        return {
+          benefitId,
+          status: 'fallback',
+          metrics: {},
+          debugInfo: { host: 'gemini.google.com', reason: 'content_script_unresponsive' },
+          message: '未能从后台标签页读取到内容',
+        };
+      }
+      return {
+        benefitId,
+        status: 'unauthenticated',
+        metrics: {},
+        message: '请先在 Chrome 登录 Google 账号',
+      };
+    });
+
+    harness.triggerAlarm('google_ai_hub_auto_sync');
+
+    await waitUntil(async () => {
+      const s = await loadState();
+      return !s.syncProgress.running && s.syncProgress.lastSyncedAt !== null;
+    }, 10_000);
+
+    const state = await loadState();
+    assert.equal(state.syncProgress.autoSyncConsecutiveFailures, 0);
+    assert.equal(state.syncProgress.autoSyncNextRetryAt, null);
+    assert.equal(state.syncProgress.lastError, undefined);
+  });
+
+  it('收到 RESET_AUTO_SYNC_BACKOFF 消息后清空自动同步退避状态', async () => {
+    const state = createInitialState();
+    state.syncProgress.autoSyncConsecutiveFailures = 3;
+    state.syncProgress.autoSyncNextRetryAt = Date.now() + 4 * 60 * 60_000;
+    await saveState(state);
+
+    const res = await harness.sendMessage({ type: 'RESET_AUTO_SYNC_BACKOFF' });
+    assert.equal(res?.ok, true);
+
+    const updated = await loadState();
+    assert.equal(updated.syncProgress.autoSyncConsecutiveFailures, 0);
+    assert.equal(updated.syncProgress.autoSyncNextRetryAt, null);
+  });
 });

@@ -241,7 +241,16 @@ export function App() {
       }
     };
     chrome.storage.onChanged.addListener(onChanged);
-    return () => chrome.storage.onChanged.removeListener(onChanged);
+    const onOnline = () => {
+      void chrome.runtime
+        .sendMessage({ type: 'RESET_AUTO_SYNC_BACKOFF' } satisfies RuntimeMessage)
+        .catch(() => {});
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      chrome.storage.onChanged.removeListener(onChanged);
+      window.removeEventListener('online', onOnline);
+    };
   }, []);
 
   // 卡片的更新时间和用量节奏只需按分钟刷新。

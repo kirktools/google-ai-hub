@@ -222,10 +222,10 @@ final class SnapshotStore: ObservableObject {
         }
         let intervalMs = Double(config.refreshIntervalMinutes) * 60.0 * 1000.0
         if let failures = cached?.consecutiveFailures, failures > 0, let lastAttempt = cached?.lastAttemptAt {
-            let exponent = min(failures - 1, 16)
-            let timerBackoffMs = min(
-                intervalMs * 2.0 * pow(2.0, Double(exponent)),
-                AgyLocalService.failureBackoffMaxSec * 1000.0
+            let timerBackoffMs = AgyLocalService.computeFailureBackoffMs(
+                consecutiveFailures: failures,
+                baseMs: intervalMs * 2.0,
+                maxMs: AgyLocalService.failureBackoffMaxSec * 1000.0
             )
             if nowMs < (lastAttempt + timerBackoffMs) {
                 return

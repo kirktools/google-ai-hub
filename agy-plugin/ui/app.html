@@ -1085,7 +1085,23 @@
         }
       });
 
-      window.addEventListener('pagehide', handlePanelClose);
+      window.addEventListener('pagehide', (event) => {
+        if (event && event.persisted) {
+          stopPolling();
+          return;
+        }
+        handlePanelClose();
+      });
+      window.addEventListener('pageshow', (event) => {
+        if (event && event.persisted) {
+          isPanelClosed = false;
+          pollFailureCount = 0;
+          if (document.visibilityState === 'visible') {
+            void refreshBinding();
+            void loadSnapshot().finally(scheduleNextPoll);
+          }
+        }
+      });
       window.addEventListener('beforeunload', handlePanelClose);
       window.addEventListener('online', () => {
         if (isPanelClosed || document.visibilityState !== 'visible') return;
