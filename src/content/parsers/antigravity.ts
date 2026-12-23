@@ -17,6 +17,10 @@ interface ModelQuotaGroup {
 const QUOTA_LABEL = /Weekly\s+Limit\s+Remaining|每周剩余限额|Five\s+Hour\s+Limit\s+Remaining|5\s*小时剩余限额/gi;
 const QUOTA_REFRESH_BUTTON = 'button[aria-label="Refresh quota and credits data"]';
 const QUOTA_CIRCLE = '[data-testid="quota-progress-circle"]';
+const QUOTA_SECTION = '[data-testid="models-quota-section"]';
+const USAGE_PANEL_MARKER = /Manage\s+your\s+plan,\s+model\s+quota|Models\s*&\s*Usage/i;
+const USAGE_NAV_BUTTON = 'button[data-testid="settings-nav-item-Usage"]';
+const LEGACY_MODELS_NAV_BUTTON = 'button[data-testid="settings-nav-item-Models"]';
 
 /** 将英文时长（如 "3 hours, 27 minutes" / "5 days, 11 hours"）本地化为简洁中文 */
 function localizeDurationToZh(raw: string): string {
@@ -67,14 +71,60 @@ function detectPlanFromAntigravity(text: string): { planId: PlanId; rawName: str
   return null;
 }
 
+function isElementHidden(el: Element): boolean {
+  const htmlEl = el as HTMLElement;
+  if (htmlEl.hidden) return true;
+  if (el.getAttribute('aria-hidden') === 'true') return true;
+  if (htmlEl.style?.display === 'none' || htmlEl.style?.visibility === 'hidden') return true;
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    try {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return true;
+    } catch {
+      // 忽略非浏览器 DOM 测试替身
+    }
+  }
+  return false;
+}
+
+function getDialogs(doc: Document): HTMLElement[] {
+  return Array.from(doc.querySelectorAll<HTMLElement>('[role="dialog"]'));
+}
+
+function hasUsagePanelText(text: string): boolean {
+  return USAGE_PANEL_MARKER.test(text) || hasQuotaValues(text);
+}
+
+function findUsageNavButton(doc: Document): HTMLElement | null {
+  return (
+    doc.querySelector<HTMLElement>(USAGE_NAV_BUTTON) ??
+    doc.querySelector<HTMLElement>(LEGACY_MODELS_NAV_BUTTON)
+  );
+}
+
+function isUsageDialog(dlg: Element, rawText?: string): boolean {
+  if (isElementHidden(dlg)) return false;
+  const quotaSection = dlg.querySelector(QUOTA_SECTION);
+  if (quotaSection && !isElementHidden(quotaSection)) return true;
+  const text = rawText ?? (dlg.textContent || '').replace(/\s+/g, ' ').trim();
+  return hasUsagePanelText(text);
+}
+
+function isUsageViewVisible(doc: Document): boolean {
+  const quotaSection = doc.querySelector(QUOTA_SECTION);
+  if (quotaSection && !isElementHidden(quotaSection)) return true;
+  if (getDialogs(doc).some((dlg) => isUsageDialog(dlg))) return true;
+  return hasUsagePanelText(getVisibleText(doc));
+}
+
 function getAntigravityText(doc: Document): string {
-  const dialogs = Array.from(doc.querySelectorAll<HTMLElement>('[role="dialog"]'));
-  for (const dlg of dialogs) {
+  for (const dlg of getDialogs(doc)) {
     const raw = (dlg.textContent || '').replace(/\s+/g, ' ').trim();
-    if (!/Models\s*&\s*Usage/i.test(raw)) continue;
+    if (!isUsageDialog(dlg, raw)) continue;
     const visible = dlg.innerText || '';
-    // 后台页面可能只在 innerText 中暴露标题，已经挂载的数字仍可从同一面板读取。
-    return hasQuotaValues(visible) ? visible : raw;
+    // 后台页面可能只在 innerText 中暴露标题，已经挂载的数字仍可从同一面板读取；
+    // 若两者均尚无额度数字，优先保留带换行的 innerText，避免跨行文本干扰套餐识别。
+    return hasQuotaValues(visible) ? visible : hasQuotaValues(raw) ? raw : visible || raw;
   }
   return getVisibleText(doc);
 }
@@ -93,13 +143,15 @@ export const antigravityParser: SiteParser = {
       doc.querySelector('[role="dialog"]') ||
       doc.querySelector('button[data-testid="settings-button"]') ||
       doc.querySelector('button[aria-label="Toggle Sidebar"]') ||
+      doc.querySelector(QUOTA_SECTION) ||
       doc.querySelector(QUOTA_CIRCLE)
     ) {
       return true;
     }
     const text = getVisibleText(doc);
-    return /(?:Models\s*&\s*Usage|Weekly\s+Limit\s+Remaining|New\s+Conversation|Sign in|登录)/i.test(
-      text
+    return (
+      USAGE_PANEL_MARKER.test(text) ||
+      /(?:Weekly\s+Limit\s+Remaining|New\s+Conversation|Sign in|登录)/i.test(text)
     );
   },
 
@@ -108,12 +160,8 @@ export const antigravityParser: SiteParser = {
     // 主动同步使用新打开的页面，已读出的额度来自本次导航。
     if (hasQuotaValues(getAntigravityText(doc))) return;
 
-    // 1. 如果页面还没出现 Models & Usage 或设置导航项，先确保侧边栏展开并点击 settings-button
-    const textNow = getVisibleText(doc);
-    if (
-      !/Models\s*&\s*Usage/i.test(textNow) &&
-      !doc.querySelector('button[data-testid="settings-nav-item-Models"]')
-    ) {
+    // 1. 如果页面还没出现 Usage / Models & Usage 或设置导航项，先确保侧边栏展开并点击 settings-button
+    if (!isUsageViewVisible(doc) && !findUsageNavButton(doc)) {
       let settingsBtn = doc.querySelector<HTMLElement>('button[data-testid="settings-button"]');
       if (!settingsBtn) {
         const toggleSidebarBtn = doc.querySelector<HTMLElement>(
@@ -131,25 +179,21 @@ export const antigravityParser: SiteParser = {
       }
     }
 
-    // 2. 如果当前在 General 等其他 tab，点击精确的 data-testid="settings-nav-item-Models"
-    if (!/Models\s*&\s*Usage/i.test(getVisibleText(doc))) {
-      let modelsBtn = doc.querySelector<HTMLElement>(
-        'button[data-testid="settings-nav-item-Models"]'
-      );
-      if (!modelsBtn) {
+    // 2. 如果当前在 General / Models 等其他 tab，优先点击 settings-nav-item-Usage（兼容旧版 Models）
+    if (!isUsageViewVisible(doc)) {
+      let usageBtn = findUsageNavButton(doc);
+      if (!usageBtn) {
         const drawerBtn = doc.querySelector<HTMLElement>(
           'button[aria-label="Open settings menu"]'
         );
         if (drawerBtn) {
           drawerBtn.click();
           await sleepMs(450);
-          modelsBtn = doc.querySelector<HTMLElement>(
-            'button[data-testid="settings-nav-item-Models"]'
-          );
+          usageBtn = findUsageNavButton(doc);
         }
       }
-      if (modelsBtn) {
-        modelsBtn.click();
+      if (usageBtn) {
+        usageBtn.click();
       }
     }
 
@@ -200,12 +244,12 @@ export const antigravityParser: SiteParser = {
 
     if (!hasGeminiData && !hasClaudeData) {
       const hasDialog = Boolean(doc.querySelector('[role="dialog"]'));
-      const hasModelsHeading = /Models\s*&\s*Usage/i.test(text);
+      const hasUsageView = isUsageViewVisible(doc);
       const hasSettingsBtn = Boolean(
         doc.querySelector('button[data-testid="settings-button"], button[aria-label="Toggle Sidebar"]')
       );
       const refreshButton = doc.querySelector<HTMLButtonElement>(QUOTA_REFRESH_BUTTON);
-      const safeReason = hasModelsHeading
+      const safeReason = hasUsageView
         ? doc.querySelector(QUOTA_CIRCLE)
           ? 'fallback_quota_unreadable'
           : refreshButton?.disabled || refreshButton?.getAttribute('aria-disabled') === 'true'
@@ -226,7 +270,7 @@ export const antigravityParser: SiteParser = {
           host: 'antigravity.google.com',
           reason: safeReason,
         },
-        message: '未读到 Antigravity Models & Usage 额度，请点击「直达」查看',
+        message: '未读到 Antigravity Usage 额度，请点击「直达」查看',
       };
     }
 
@@ -291,7 +335,7 @@ export const antigravityParser: SiteParser = {
         secondaryText:
           claudeParts.length > 0
             ? `Claude / GPT 模型：${claudeParts.join(' · ')}`
-            : '来自 Antigravity Web Models & Usage 实时额度',
+            : '来自 Antigravity Web Usage 实时额度',
         percent: geminiUsed5h,
         secondaryPercent: geminiUsedWeekly,
         extraBars: extraBars.length > 0 ? extraBars : undefined,

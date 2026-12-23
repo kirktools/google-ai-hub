@@ -126,7 +126,7 @@ export const BENEFIT_CATALOG: Record<BenefitId, BenefitCatalogItem> = {
     id: 'antigravity',
     title: 'Google Antigravity',
     subtitle: 'AI 编码代理额度（Gemini & Claude/GPT 5 小时 + 每周限额）',
-    baseUrl: 'https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models',
+    baseUrl: 'https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage',
     accountUrlStrategy: 'none',
     syncable: true,
     inQuickSyncQueue: true,

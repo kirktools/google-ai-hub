@@ -83,7 +83,7 @@ export function localizeMetricText(
     .replace(/建议月底前消耗，避免过期浪费/g, 'Use before month-end to avoid expiry')
     .replace(/来自 Google Flow 活动记录页/g, 'From Google Flow activity page')
     .replace(/来自 Google Flow 头像浮层实时余额/g, 'From Google Flow live balance')
-    .replace(/来自 Antigravity Web Models & Usage 实时额度/g, 'From Antigravity Web Models & Usage')
+    .replace(/来自 Antigravity Web (?:Models & )?Usage 实时额度/g, 'From Antigravity Web Usage')
     .replace(/（优先消耗·每日重置）/g, ' (used first · resets daily)')
     .replace(/Google 免费版 \(15 GB\)/g, 'Google Free (15 GB)')
     .replace(
@@ -100,8 +100,8 @@ export function localizeMetricText(
       'Credit balance not found. Open Google Cloud Billing credits to sync.'
     )
     .replace(
-      /未读到 Antigravity Models & Usage 额度，请点击「直达」查看/g,
-      'Could not read Antigravity Models & Usage. Click Open to check.'
+      /未读到 Antigravity (?:Models & )?Usage 额度，请点击「直达」查看/g,
+      'Could not read Antigravity Usage. Click Open to check.'
     )
     .replace(
       /当前打开的是通用 AI 点数页，未包含 Flow 明细，请点「刷新」重新同步/g,
