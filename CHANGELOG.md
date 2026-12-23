@@ -1,5 +1,9 @@
 # 更新记录
 
+## v1.2.3
+
+- 适配 Antigravity 新版 Usage 页面并兼容旧版
+
 ## v1.2.2
 
 - address PR #9 review feedback across extension, agy-plugin, and macOS
