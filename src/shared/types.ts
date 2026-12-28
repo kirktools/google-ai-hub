@@ -193,12 +193,26 @@ export interface ParsedSiteResult {
   };
 }
 
+export type StoreUpdateCheckStatus =
+  | 'update_available'
+  | 'no_update'
+  | 'throttled'
+  | 'offline'
+  | 'unsupported'
+  | 'error';
+
+export interface StoreUpdateCheckResult {
+  status: StoreUpdateCheckStatus;
+  version?: string;
+}
+
 /** Extension 内部消息协议 */
 export type RuntimeMessage =
   | { type: 'SYNC_ALL'; force?: boolean; automatic?: boolean }
   | { type: 'SYNC_SINGLE'; benefitId: SyncableBenefitId }
   | { type: 'RECONCILE_SYNC_STATE' }
   | { type: 'RESET_AUTO_SYNC_BACKOFF' }
+  | { type: 'CHECK_STORE_UPDATE' }
   | { type: 'PASSIVE_PARSE_RESULT'; payload: ParsedSiteResult }
   | { type: 'EXTRACT_PAGE_DATA'; benefitId: SyncableBenefitId }
   | { type: 'DESKTOP_BRIDGE_PUSH'; forceTakeover?: boolean }
@@ -212,4 +226,5 @@ export interface RuntimeResponse {
   cooldownRemainingMs?: number;
   updated?: boolean;
   data?: ParsedSiteResult;
+  storeUpdate?: StoreUpdateCheckResult;
 }

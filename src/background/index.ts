@@ -21,8 +21,10 @@ import type {
   ParsedSiteResult,
   RuntimeMessage,
   RuntimeResponse,
+  StoreUpdateCheckResult,
   SyncableBenefitId,
 } from '../shared/types';
+import { isChromeWebStoreBuild } from '../shared/updateCheck';
 import {
   buildAccountUrl,
   computeExponentialBackoffMs,
@@ -33,6 +35,9 @@ import {
 } from '../shared/utils';
 
 const AUTO_SYNC_ALARM_NAME = 'google_ai_hub_auto_sync';
+const STORE_UPDATE_CHECK_ALARM_NAME = 'google_ai_hub_store_update_check';
+/** Chrome 应用商店版每 12 小时主动触发一次原生更新检查 */
+const STORE_UPDATE_CHECK_INTERVAL_MINUTES = 12 * 60;
 const MAX_RECENT_SYNC_TAB_IDS = 8;
 /** 本机 agy-usage.json 在该时长内视为新鲜，批量/定时同步时直接复用免开后台标签页 */
 const LOCAL_AGY_FRESH_MS = 10 * 60 * 1000;
@@ -41,6 +46,8 @@ const AUTO_SYNC_MAX_BACKOFF_MS = 24 * 60 * 60 * 1000;
 
 let isSyncLocked = false;
 let isSyncStarting = false;
+let hasPendingStoreUpdate = false;
+let pendingStoreUpdateVersion: string | undefined;
 let activeSyncGeneration = 0;
 let activeSyncTarget: SyncableBenefitId | undefined;
 let activeSyncTabId: number | undefined;
@@ -209,6 +216,77 @@ async function syncAutoAlarmSchedule(intervalMinutes: number): Promise<void> {
     chrome.alarms.create(AUTO_SYNC_ALARM_NAME, {
       periodInMinutes: intervalMinutes,
     });
+  }
+}
+
+/** 仅为 Chrome 应用商店版维护 12 小时一次的原生更新检查闹钟 */
+async function syncStoreUpdateAlarmSchedule(): Promise<void> {
+  if (!isChromeWebStoreBuild()) {
+    await chrome.alarms.clear(STORE_UPDATE_CHECK_ALARM_NAME);
+    return;
+  }
+  const existing =
+    typeof chrome.alarms.get === 'function'
+      ? await chrome.alarms.get(STORE_UPDATE_CHECK_ALARM_NAME)
+      : undefined;
+  if (existing?.periodInMinutes === STORE_UPDATE_CHECK_INTERVAL_MINUTES) {
+    return;
+  }
+  await chrome.alarms.clear(STORE_UPDATE_CHECK_ALARM_NAME);
+  chrome.alarms.create(STORE_UPDATE_CHECK_ALARM_NAME, {
+    periodInMinutes: STORE_UPDATE_CHECK_INTERVAL_MINUTES,
+  });
+}
+
+/** 若商店新版已下载就绪且当前无进行中的同步任务，立即安全重载以应用更新 */
+function maybeApplyPendingStoreUpdate(): boolean {
+  if (!hasPendingStoreUpdate || isSyncLocked || isSyncStarting) {
+    return false;
+  }
+  if (typeof chrome.runtime.reload !== 'function') {
+    return false;
+  }
+  try {
+    chrome.runtime.reload();
+    hasPendingStoreUpdate = false;
+    pendingStoreUpdateVersion = undefined;
+    return true;
+  } catch {
+    // 若 reload 抛错则保留待更新标记，供下次安全时机重试
+    return false;
+  }
+}
+
+/** 通过 Chrome 原生 API 主动向应用商店请求一次更新检查 */
+async function requestChromeStoreUpdateCheck(options?: {
+  deferPendingReload?: boolean;
+}): Promise<StoreUpdateCheckResult> {
+  if (!isChromeWebStoreBuild() || typeof chrome.runtime.requestUpdateCheck !== 'function') {
+    return { status: 'unsupported' };
+  }
+  void syncStoreUpdateAlarmSchedule().catch(() => {});
+  if (hasPendingStoreUpdate) {
+    const version = pendingStoreUpdateVersion;
+    if (options?.deferPendingReload) {
+      globalThis.setTimeout(() => {
+        maybeApplyPendingStoreUpdate();
+      }, 150);
+    } else {
+      maybeApplyPendingStoreUpdate();
+    }
+    return { status: 'update_available', version };
+  }
+  if (isNavigatorOffline()) {
+    return { status: 'offline' };
+  }
+  try {
+    const res = await chrome.runtime.requestUpdateCheck();
+    return {
+      status: res.status,
+      version: res.version || undefined,
+    };
+  } catch {
+    return { status: 'error' };
   }
 }
 
@@ -782,6 +860,7 @@ async function runSyncQueue(
       }
       isSyncLocked = false;
       activeSyncTarget = undefined;
+      maybeApplyPendingStoreUpdate();
     }
   }
 }
@@ -809,7 +888,14 @@ chrome.runtime.onMessage.addListener(
 
     if (message.type === 'RECONCILE_SYNC_STATE') {
       reconcileStaleSyncProgress()
-        .then(() => sendResponse({ ok: true }))
+        .then(() => {
+          sendResponse({ ok: true });
+          if (hasPendingStoreUpdate) {
+            globalThis.setTimeout(() => {
+              maybeApplyPendingStoreUpdate();
+            }, 0);
+          }
+        })
         .catch(() => sendResponse({ ok: false }));
       return true;
     }
@@ -821,6 +907,13 @@ chrome.runtime.onMessage.addListener(
       })
         .then(() => sendResponse({ ok: true }))
         .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
+    if (message.type === 'CHECK_STORE_UPDATE') {
+      requestChromeStoreUpdateCheck({ deferPendingReload: true })
+        .then((storeUpdate) => sendResponse({ ok: true, storeUpdate }))
+        .catch(() => sendResponse({ ok: false, storeUpdate: { status: 'error' } }));
       return true;
     }
 
@@ -894,6 +987,7 @@ chrome.runtime.onMessage.addListener(
         .catch(() => sendResponse({ ok: false, error: '读取本地状态失败' }))
         .finally(() => {
           isSyncStarting = false;
+          maybeApplyPendingStoreUpdate();
         });
       return true;
     }
@@ -916,6 +1010,7 @@ chrome.runtime.onMessage.addListener(
         .catch(() => sendResponse({ ok: false, error: '读取本地状态失败' }))
         .finally(() => {
           isSyncStarting = false;
+          maybeApplyPendingStoreUpdate();
         });
       return true;
     }
@@ -924,8 +1019,12 @@ chrome.runtime.onMessage.addListener(
   }
 );
 
-// 低频定时同步触发（断网或退避期内跳过，避免无效唤醒与频繁请求）
+// 低频定时同步 & 商店版 12 小时更新检查触发
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === STORE_UPDATE_CHECK_ALARM_NAME) {
+    void requestChromeStoreUpdateCheck();
+    return;
+  }
   if (alarm.name !== AUTO_SYNC_ALARM_NAME) return;
   if (isSyncStarting) return;
   isSyncStarting = true;
@@ -950,7 +1049,16 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     })
     .finally(() => {
       isSyncStarting = false;
+      maybeApplyPendingStoreUpdate();
     });
+});
+
+// 当 Chrome 应用商店新版下载就绪时，空闲立即应用，同步中则延后到同步完成后应用
+chrome.runtime.onUpdateAvailable?.addListener((details) => {
+  if (!isChromeWebStoreBuild()) return;
+  hasPendingStoreUpdate = true;
+  pendingStoreUpdateVersion = details?.version?.trim() || undefined;
+  maybeApplyPendingStoreUpdate();
 });
 
 // 当用户在设置页修改定时同步间隔或展示偏好时，同步闹钟与桌面快照
@@ -981,22 +1089,20 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
-chrome.runtime.onStartup.addListener(() => {
+function initializeBackgroundSchedules(): void {
   void updateSyncProgress({
     running: false,
     mode: null,
     currentTargetId: null,
     startedAt: null,
     updatedAt: null,
-  }).then((state) => syncAutoAlarmSchedule(state.settings.autoSyncIntervalMinutes));
-});
+  })
+    .then((state) => syncAutoAlarmSchedule(state.settings.autoSyncIntervalMinutes))
+    .catch(() => {});
 
-chrome.runtime.onInstalled.addListener(() => {
-  void updateSyncProgress({
-    running: false,
-    mode: null,
-    currentTargetId: null,
-    startedAt: null,
-    updatedAt: null,
-  }).then((state) => syncAutoAlarmSchedule(state.settings.autoSyncIntervalMinutes));
-});
+  void syncStoreUpdateAlarmSchedule().catch(() => {});
+}
+
+chrome.runtime.onStartup.addListener(initializeBackgroundSchedules);
+
+chrome.runtime.onInstalled.addListener(initializeBackgroundSchedules);

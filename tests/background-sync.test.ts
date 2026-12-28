@@ -18,6 +18,8 @@ type AlarmListener = (alarm: { name: string }) => void;
 
 type TabUpdatedListener = (tabId: number, info: { status?: string }) => void;
 
+type UpdateAvailableListener = (details: { version: string }) => void;
+
 interface MockChromeHarness {
   reset: () => void;
   sendMessage: (
@@ -25,6 +27,17 @@ interface MockChromeHarness {
     sender?: { tab?: { id?: number } }
   ) => Promise<RuntimeResponse | undefined>;
   triggerAlarm: (name: string) => void;
+  triggerInstalled: () => void;
+  triggerStartup: () => void;
+  triggerUpdateAvailable: (version: string) => void;
+  setStoreBuild: (isStore: boolean) => void;
+  setUpdateCheckHandler: (
+    fn: (() => Promise<{ status: 'update_available' | 'no_update' | 'throttled'; version: string }>) | null
+  ) => void;
+  getUpdateCheckCalls: () => number;
+  getReloadCalls: () => number;
+  getAlarms: () => Map<string, { periodInMinutes?: number }>;
+  getCreatedAlarms: () => Array<{ name: string; periodInMinutes?: number }>;
   setExtractHook: (
     hook:
       | ((tabId: number, benefitId: SyncableBenefitId) => Promise<ParsedSiteResult>)
@@ -47,7 +60,19 @@ function createMockChromeHarness(): MockChromeHarness {
   const store: Record<string, unknown> = {};
   const messageListeners: MessageListener[] = [];
   const alarmListeners: AlarmListener[] = [];
+  const installedListeners: Array<() => void> = [];
+  const startupListeners: Array<() => void> = [];
+  const updateAvailableListeners: UpdateAvailableListener[] = [];
   const tabUpdatedListeners = new Set<TabUpdatedListener>();
+  const alarmsMap = new Map<string, { name: string; periodInMinutes?: number }>();
+  let createdAlarms: Array<{ name: string; periodInMinutes?: number }> = [];
+
+  let isStoreBuild = false;
+  let updateCheckCalls = 0;
+  let reloadCalls = 0;
+  let updateCheckHandler:
+    | (() => Promise<{ status: 'update_available' | 'no_update' | 'throttled'; version: string }>)
+    | null = null;
 
   let nextTabId = 100;
   let tabsById = new Map<number, { id: number; url: string; status: string }>();
@@ -147,10 +172,20 @@ function createMockChromeHarness(): MockChromeHarness {
       },
     },
     alarms: {
-      async clear() {
+      async get(name: string) {
+        return alarmsMap.get(name);
+      },
+      async clear(name?: string) {
+        if (name) {
+          return alarmsMap.delete(name);
+        }
+        alarmsMap.clear();
         return true;
       },
-      create() {},
+      create(name: string, info: { periodInMinutes?: number }) {
+        alarmsMap.set(name, { name, periodInMinutes: info?.periodInMinutes });
+        createdAlarms.push({ name, periodInMinutes: info?.periodInMinutes });
+      },
       onAlarm: {
         addListener: (fn: AlarmListener) => alarmListeners.push(fn),
       },
@@ -161,6 +196,24 @@ function createMockChromeHarness(): MockChromeHarness {
       },
     },
     runtime: {
+      get id() {
+        return isStoreBuild ? 'pcikojpobkohmeahagbdimhofmcddbbg' : 'dev-local-extension-id';
+      },
+      getManifest() {
+        return isStoreBuild
+          ? { version: '1.2.3', update_url: 'https://clients2.google.com/service/update2/crx' }
+          : { version: '1.2.3' };
+      },
+      async requestUpdateCheck() {
+        updateCheckCalls += 1;
+        if (updateCheckHandler) {
+          return updateCheckHandler();
+        }
+        return { status: 'no_update', version: '' };
+      },
+      reload() {
+        reloadCalls += 1;
+      },
       async sendNativeMessage(_hostName: string, message: Record<string, unknown>) {
         if (!nativeHostHandler) {
           throw new Error('Specified native messaging host not found.');
@@ -171,10 +224,13 @@ function createMockChromeHarness(): MockChromeHarness {
         addListener: (fn: MessageListener) => messageListeners.push(fn),
       },
       onStartup: {
-        addListener: () => {},
+        addListener: (fn: () => void) => startupListeners.push(fn),
       },
       onInstalled: {
-        addListener: () => {},
+        addListener: (fn: () => void) => installedListeners.push(fn),
+      },
+      onUpdateAvailable: {
+        addListener: (fn: UpdateAvailableListener) => updateAvailableListeners.push(fn),
       },
     },
   };
@@ -182,6 +238,12 @@ function createMockChromeHarness(): MockChromeHarness {
   return {
     reset() {
       for (const key of Object.keys(store)) delete store[key];
+      alarmsMap.clear();
+      createdAlarms = [];
+      isStoreBuild = false;
+      updateCheckCalls = 0;
+      reloadCalls = 0;
+      updateCheckHandler = null;
       tabsById = new Map();
       existingTabs = [];
       createdTabIds = [];
@@ -214,6 +276,25 @@ function createMockChromeHarness(): MockChromeHarness {
         fn({ name });
       }
     },
+    triggerInstalled() {
+      for (const fn of installedListeners) fn();
+    },
+    triggerStartup() {
+      for (const fn of startupListeners) fn();
+    },
+    triggerUpdateAvailable(version: string) {
+      for (const fn of updateAvailableListeners) fn({ version });
+    },
+    setStoreBuild(isStore: boolean) {
+      isStoreBuild = isStore;
+    },
+    setUpdateCheckHandler(fn) {
+      updateCheckHandler = fn;
+    },
+    getUpdateCheckCalls: () => updateCheckCalls,
+    getReloadCalls: () => reloadCalls,
+    getAlarms: () => new Map(alarmsMap),
+    getCreatedAlarms: () => [...createdAlarms],
     setExtractHook(hook) {
       extractHook = hook;
     },
@@ -792,5 +873,126 @@ describe('background 同步标签页被动上报隔离与死锁自愈', () => {
     const updated = await loadState();
     assert.equal(updated.syncProgress.autoSyncConsecutiveFailures, 0);
     assert.equal(updated.syncProgress.autoSyncNextRetryAt, null);
+  });
+
+  it('仅商店版在 onInstalled/onStartup 时注册 12 小时更新检查闹钟且不重复重建', async () => {
+    harness.setStoreBuild(false);
+    harness.triggerInstalled();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(harness.getAlarms().has('google_ai_hub_store_update_check'), false);
+
+    harness.setStoreBuild(true);
+    harness.triggerInstalled();
+    await waitUntil(async () => harness.getAlarms().has('google_ai_hub_store_update_check'));
+    assert.equal(
+      harness.getAlarms().get('google_ai_hub_store_update_check')?.periodInMinutes,
+      720
+    );
+    const createdAfterInstall = harness
+      .getCreatedAlarms()
+      .filter((a) => a.name === 'google_ai_hub_store_update_check').length;
+    assert.equal(createdAfterInstall, 1);
+
+    // 再次 onStartup 时已有 720m 闹钟，不应重置计时器
+    harness.triggerStartup();
+    await new Promise((r) => setTimeout(r, 30));
+    const createdAfterStartup = harness
+      .getCreatedAlarms()
+      .filter((a) => a.name === 'google_ai_hub_store_update_check').length;
+    assert.equal(createdAfterStartup, 1);
+  });
+
+  it('商店版定时闹钟与手动 CHECK_STORE_UPDATE 正确调用 requestUpdateCheck 并处理断网/限流/非商店版', async () => {
+    // 非商店版返回 unsupported
+    harness.setStoreBuild(false);
+    const nonStoreRes = await harness.sendMessage({ type: 'CHECK_STORE_UPDATE' });
+    assert.equal(nonStoreRes?.ok, true);
+    assert.equal(nonStoreRes?.storeUpdate?.status, 'unsupported');
+    assert.equal(harness.getUpdateCheckCalls(), 0);
+
+    // 商店版定时闹钟触发
+    harness.setStoreBuild(true);
+    harness.setUpdateCheckHandler(async () => ({
+      status: 'update_available',
+      version: '1.2.4',
+    }));
+    harness.triggerAlarm('google_ai_hub_store_update_check');
+    await waitUntil(async () => harness.getUpdateCheckCalls() === 1);
+
+    // 手动检查返回 update_available + version
+    const manualAvail = await harness.sendMessage({ type: 'CHECK_STORE_UPDATE' });
+    assert.equal(manualAvail?.ok, true);
+    assert.deepEqual(manualAvail?.storeUpdate, {
+      status: 'update_available',
+      version: '1.2.4',
+    });
+
+    // 手动检查返回 throttled
+    harness.setUpdateCheckHandler(async () => ({ status: 'throttled', version: '' }));
+    const manualThrottled = await harness.sendMessage({ type: 'CHECK_STORE_UPDATE' });
+    assert.equal(manualThrottled?.ok, true);
+    assert.equal(manualThrottled?.storeUpdate?.status, 'throttled');
+
+    // 断网时直接返回 offline，不调用 requestUpdateCheck
+    const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: false },
+    });
+    try {
+      const callsBeforeOffline = harness.getUpdateCheckCalls();
+      const offlineRes = await harness.sendMessage({ type: 'CHECK_STORE_UPDATE' });
+      assert.equal(offlineRes?.ok, true);
+      assert.equal(offlineRes?.storeUpdate?.status, 'offline');
+      assert.equal(harness.getUpdateCheckCalls(), callsBeforeOffline);
+    } finally {
+      if (prevDescriptor) {
+        Object.defineProperty(globalThis, 'navigator', prevDescriptor);
+      } else {
+        delete (globalThis as Record<string, unknown>).navigator;
+      }
+    }
+  });
+
+  it('onUpdateAvailable 在空闲时立即 reload，同步进行中则延后到同步完成后再 reload', async () => {
+    harness.setStoreBuild(true);
+
+    // 空闲时立即 reload
+    harness.triggerUpdateAvailable('1.2.4');
+    assert.equal(harness.getReloadCalls(), 1);
+
+    // 同步进行中收到 onUpdateAvailable：先不中断同步，等同步结束并清理后台标签页后再 reload
+    let releaseExtract!: () => void;
+    let extractStarted = false;
+    harness.setExtractHook(async (_tabId, benefitId) => {
+      extractStarted = true;
+      await new Promise<void>((resolve) => {
+        releaseExtract = resolve;
+      });
+      return {
+        benefitId,
+        status: 'synced',
+        metrics: { primaryText: 'ok', percent: 10 },
+      };
+    });
+
+    const syncRes = await harness.sendMessage({ type: 'SYNC_SINGLE', benefitId: 'gemini' });
+    assert.equal(syncRes?.ok, true);
+    await waitUntil(async () => extractStarted);
+
+    harness.triggerUpdateAvailable('');
+    // 仍在同步中，尚未 reload；且空版本号不应返回魔术字符串 'pending'
+    assert.equal(harness.getReloadCalls(), 1);
+    const pendingRes = await harness.sendMessage({ type: 'CHECK_STORE_UPDATE' });
+    assert.equal(pendingRes?.ok, true);
+    assert.deepEqual(pendingRes?.storeUpdate, {
+      status: 'update_available',
+      version: undefined,
+    });
+
+    releaseExtract();
+    await waitUntil(async () => harness.getReloadCalls() === 2);
+    // 确保后台标签页已在 reload 前完成清理
+    assert.equal(harness.getRemovedTabIds().length, 1);
   });
 });

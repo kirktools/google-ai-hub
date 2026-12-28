@@ -74,6 +74,7 @@ export function SettingsView({
   const [bridgeBusy, setBridgeBusy] = useState(false);
   const [pingingBridge, setPingingBridge] = useState(false);
   const currentVersion = getCurrentExtensionVersion();
+  const isStoreBuild = isChromeWebStoreBuild();
 
   const flashDone = (key: string) => {
     setDoneAction(key);
@@ -222,6 +223,63 @@ export function SettingsView({
       showNotice('err', isEn ? 'Failed to publish snapshot' : '发布快照失败');
     } finally {
       setBridgeBusy(false);
+    }
+  };
+
+  const handleCheckStoreUpdate = async () => {
+    const showStoreCheckFailed = () =>
+      showNotice(
+        'err',
+        isEn
+          ? 'Update check failed. Open the Store Page to check manually.'
+          : '检查更新失败，可点击「商店详情」手动查看'
+      );
+
+    setCheckingUpdate(true);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'CHECK_STORE_UPDATE',
+      } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
+      const storeUpdate = res?.storeUpdate;
+      if (!res?.ok || !storeUpdate) {
+        showStoreCheckFailed();
+        return;
+      }
+
+      if (storeUpdate.status === 'update_available') {
+        const ver = storeUpdate.version ? ` v${storeUpdate.version}` : '';
+        showNotice(
+          'ok',
+          isEn
+            ? `Update${ver} available — downloading and applying automatically…`
+            : `发现新版本${ver}，Chrome 正在自动下载并应用更新…`
+        );
+      } else if (storeUpdate.status === 'no_update') {
+        showNotice(
+          'ok',
+          isEn ? `Up to date (v${currentVersion})` : `当前已是最新版本 v${currentVersion}`
+        );
+      } else if (storeUpdate.status === 'throttled') {
+        showNotice(
+          'err',
+          isEn
+            ? 'Update check throttled by Chrome Web Store. Please try again later.'
+            : '检查过于频繁，Chrome 应用商店已限流，请稍后再试'
+        );
+      } else if (storeUpdate.status === 'offline') {
+        showNotice(
+          'err',
+          isEn
+            ? 'You are offline. Check your network and try again.'
+            : '当前处于离线状态，请检查网络后重试'
+        );
+      } else {
+        showStoreCheckFailed();
+      }
+    } catch {
+      showStoreCheckFailed();
+    } finally {
+      setCheckingUpdate(false);
     }
   };
 
@@ -863,15 +921,15 @@ export function SettingsView({
       {/* 版本与检查更新 */}
       <section className="space-y-2.5 rounded-xl border border-slate-200/90 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
               {isEn ? 'Version & Updates' : '版本与更新'}
             </h2>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
               {isEn ? `Current v${currentVersion}` : `当前版本 v${currentVersion}`}
-              {isChromeWebStoreBuild() ? (
+              {isStoreBuild ? (
                 <span className="ml-1.5 text-slate-400 dark:text-slate-500">
-                  {isEn ? '· Auto-updated via Chrome Web Store' : '· 由 Chrome 应用商店自动更新'}
+                  {isEn ? '· Auto-checked every 12h' : '· 每 12 小时自动检查'}
                 </span>
               ) : updateInfo?.hasUpdate ? (
                 <span className="ml-1.5 font-medium text-emerald-600 dark:text-emerald-400">
@@ -884,29 +942,36 @@ export function SettingsView({
               ) : null}
             </p>
           </div>
-          {isChromeWebStoreBuild() ? (
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={() => void (isStoreBuild ? handleCheckStoreUpdate() : handleCheckUpdate())}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 disabled:cursor-wait disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <RefreshCw className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
+            {checkingUpdate ? (isEn ? 'Checking…' : '检查中…') : isEn ? 'Check Updates' : '检查更新'}
+          </button>
+        </div>
+
+        {isStoreBuild && (
+          <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <span>
+              {isEn
+                ? 'Delivered & auto-applied via Chrome Web Store'
+                : '通过 Chrome 应用商店自动下载并应用更新'}
+            </span>
             <button
               type="button"
               onClick={() => void chrome.tabs.create({ url: CHROME_WEB_STORE_URL })}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 font-medium text-indigo-600 transition hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
             >
               {isEn ? 'Store Page' : '商店详情'}
               <ExternalLink className="h-3 w-3" />
             </button>
-          ) : (
-            <button
-              type="button"
-              disabled={checkingUpdate}
-              onClick={() => void handleCheckUpdate()}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 disabled:cursor-wait disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <RefreshCw className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
-              {checkingUpdate ? (isEn ? 'Checking…' : '检查中…') : isEn ? 'Check Updates' : '检查更新'}
-            </button>
-          )}
-        </div>
+          </div>
+        )}
 
-        {!isChromeWebStoreBuild() && updateInfo?.hasUpdate && (
+        {!isStoreBuild && updateInfo?.hasUpdate && (
           <div className="space-y-2 rounded-lg bg-emerald-50/80 px-2.5 py-2 text-[11px] text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
             <p className="flex items-center gap-1 font-medium">
               <ArrowUpCircle className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
